@@ -3,6 +3,7 @@ import { oMultiplex } from "./multiplex"
 import { Transport } from "./transport"
 import { Dial } from "./dial"
 import { QuicFields } from './httpClient'
+import type { Hysteria2Obfs } from './inbounds'
 
 export const OutTypes = {
   Direct: 'direct',
@@ -192,14 +193,28 @@ export interface Hysteria2 extends OutboundBasics, Dial, QuicFields {
   hop_interval: string
   up_mbps?: number
   down_mbps?: number
-  obfs?: {
-    type?: "salamander"
-    password: string
-  }
+  obfs?: Hysteria2Obfs
   password?: string
   network?: "udp" | "tcp"
   tls: oTls
   brutal_debug?: boolean
+  realm?: Hysteria2Realm
+}
+
+// A hysteria realm rendezvous both sides register on. The server keeps a slot
+// under realm_id and clients find it there; the token must match one of the
+// realm service's users.
+export interface Hysteria2Realm {
+  server_url: string
+  token?: string
+  realm_id: string
+  stun_servers: string[]
+  ip_version?: 0 | 4 | 6
+  port_mapping?: {
+    enabled?: boolean
+    timeout?: string
+    lifetime?: string
+  }
 }
 
 export interface AnyTls extends OutboundBasics, Dial {

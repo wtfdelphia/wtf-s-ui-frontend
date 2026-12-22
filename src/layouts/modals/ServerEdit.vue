@@ -1,52 +1,71 @@
 <template>
-  <v-dialog transition="dialog-bottom-transition" width="560">
-    <v-card class="rounded-lg" :loading="loading">
+  <v-dialog
+    transition="dialog-bottom-transition"
+    width="560"
+  >
+    <v-card
+      class="rounded-lg"
+      :loading="loading"
+    >
       <v-card-title>{{ $t('actions.' + (form.id ? 'edit' : 'add')) + ' ' + $t('objects.server') }}</v-card-title>
-      <v-divider></v-divider>
+      <v-divider />
       <v-card-text>
         <v-container style="padding: 0;">
           <v-row>
             <v-col cols="12">
               <v-text-field
-                :label="$t('server.name')"
                 v-model="form.name"
-                hide-details>
-              </v-text-field>
+                :label="$t('server.name')"
+                hide-details
+              />
             </v-col>
             <v-col cols="12">
               <v-text-field
+                v-model="form.url"
                 :label="$t('server.url')"
                 :hint="$t('server.urlHint')"
                 persistent-hint
-                v-model="form.url"
-                placeholder="http://1.2.3.4:2095/path/">
-              </v-text-field>
+                placeholder="http://1.2.3.4:2095/path/"
+              />
             </v-col>
             <v-col cols="12">
               <v-text-field
+                v-model="form.token"
                 :label="$t('server.token')"
                 :hint="$t('server.tokenHint')"
                 persistent-hint
                 :type="showPass ? 'text' : 'password'"
                 :append-inner-icon="showPass ? 'mdi-eye-off' : 'mdi-eye'"
                 @click:append-inner="showPass = !showPass"
-                v-model="form.token">
-              </v-text-field>
+              />
             </v-col>
             <v-col cols="12">
               <v-text-field
-                :label="$t('server.remark')"
                 v-model="form.remark"
-                hide-details>
-              </v-text-field>
+                :label="$t('server.remark')"
+                hide-details
+              />
             </v-col>
           </v-row>
         </v-container>
       </v-card-text>
       <v-card-actions>
-        <v-spacer></v-spacer>
-        <v-btn color="primary" variant="outlined" @click="closeModal">{{ $t('actions.close') }}</v-btn>
-        <v-btn color="primary" variant="tonal" :loading="loading" @click="save">{{ $t('actions.save') }}</v-btn>
+        <v-spacer />
+        <v-btn
+          color="primary"
+          variant="outlined"
+          @click="closeModal"
+        >
+          {{ $t('actions.close') }}
+        </v-btn>
+        <v-btn
+          color="primary"
+          variant="tonal"
+          :loading="loading"
+          @click="save"
+        >
+          {{ $t('actions.save') }}
+        </v-btn>
       </v-card-actions>
     </v-card>
   </v-dialog>
@@ -58,7 +77,7 @@ import { i18n } from '@/locales'
 import { push } from 'notivue'
 
 export default {
-  props: ['visible', 'server'],
+  props: { visible: { type: Boolean, default: false }, server: { type: Object, default: null } },
   emits: ['close'],
   data() {
     return {
@@ -96,6 +115,7 @@ export default {
         return
       }
       this.loading = true
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- legacy fork code, untyped API payloads
       const payload: any = {
         name,
         url,

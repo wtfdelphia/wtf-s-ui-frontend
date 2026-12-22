@@ -1,8 +1,19 @@
 <template>
   <v-app-bar :elevation="5">
-    <v-icon v-if="isMobile" icon="mdi-menu" @click="$emit('toggleDrawer')" />
-    <span v-else style="width: 24px"></span>
-    <v-app-bar-title :text="$t(<string>route.name)" class="align-center text-center " />
+    <v-icon
+      v-if="isMobile"
+      :aria-label="$t('a11y.menu')"
+      icon="mdi-menu"
+      @click="$emit('toggleDrawer')"
+    />
+    <span
+      v-else
+      style="width: 24px"
+    />
+    <v-app-bar-title
+      :text="$t(<string>route.name)"
+      class="align-center text-center "
+    />
     <!-- A stopped core is invisible from the panel otherwise, and the flag
          survives a reboot, so it has to be said on every page. -->
     <v-chip
@@ -16,29 +27,65 @@
     >
       {{ $t('setting.maintenance') }}
     </v-chip>
+    <v-chip
+      v-if="update"
+      v-tooltip="$t('update.hint', { current: update.current })"
+      color="info"
+      variant="flat"
+      density="comfortable"
+      prepend-icon="mdi-update"
+      class="mr-2"
+      @click="Data().updateVisible = true"
+    >
+      {{ $t('update.available', { version: update.latest }) }}
+    </v-chip>
     <v-menu v-if="servers.length > 0 || currentServer">
-      <template v-slot:activator="{ props }">
-        <v-btn v-bind="props" variant="tonal" size="small" class="me-1"
+      <template #activator="{ props }">
+        <v-btn
+          v-bind="props"
+          variant="tonal"
+          size="small"
+          class="me-1"
           :color="currentServer ? 'warning' : 'primary'"
-          prepend-icon="mdi-server-network">
+          prepend-icon="mdi-server-network"
+        >
           {{ currentServerName || $t('server.local') }}
         </v-btn>
       </template>
-      <v-list density="compact" nav>
-        <v-list-item @click="selectServer('')" :active="currentServer === ''">
-          <template v-slot:prepend><v-icon icon="mdi-home"></v-icon></template>
+      <v-list
+        density="compact"
+        nav
+      >
+        <v-list-item
+          :active="currentServer === ''"
+          @click="selectServer('')"
+        >
+          <template #prepend>
+            <v-icon icon="mdi-home" />
+          </template>
           <v-list-item-title>{{ $t('server.local') }}</v-list-item-title>
         </v-list-item>
-        <v-divider></v-divider>
-        <v-list-item v-for="s in servers" :key="s.id" @click="selectServer(String(s.id))" :active="currentServer === String(s.id)">
-          <template v-slot:prepend><v-icon icon="mdi-server"></v-icon></template>
+        <v-divider />
+        <v-list-item
+          v-for="s in servers"
+          :key="s.id"
+          :active="currentServer === String(s.id)"
+          @click="selectServer(String(s.id))"
+        >
+          <template #prepend>
+            <v-icon icon="mdi-server" />
+          </template>
           <v-list-item-title>{{ s.name }}</v-list-item-title>
         </v-list-item>
       </v-list>
     </v-menu>
     <v-menu>
-      <template v-slot:activator="{ props }">
-        <v-btn icon v-bind="props">
+      <template #activator="{ props }">
+        <v-btn
+          :aria-label="$t('a11y.language')"
+          icon
+          v-bind="props"
+        >
           <v-icon>mdi-translate</v-icon>
         </v-btn>
       </template>
@@ -46,16 +93,20 @@
         <v-list-item
           v-for="lang in languages"
           :key="lang.value"
-          @click="changeLocale(lang.value)"
           :active="isActiveLocale(lang.value)"
+          @click="changeLocale(lang.value)"
         >
           <v-list-item-title>{{ lang.title }}</v-list-item-title>
         </v-list-item>
       </v-list>
     </v-menu>
     <v-menu>
-      <template v-slot:activator="{ props }">
-        <v-btn icon v-bind="props">
+      <template #activator="{ props }">
+        <v-btn
+          :aria-label="$t('a11y.theme')"
+          icon
+          v-bind="props"
+        >
           <v-icon>mdi-palette</v-icon>
         </v-btn>
       </template>
@@ -63,11 +114,14 @@
         <v-list-item
           v-for="sk in skins"
           :key="sk.id"
-          @click="changeSkin(sk.id)"
           :active="currentSkin === sk.id"
+          @click="changeSkin(sk.id)"
         >
-          <template v-slot:prepend>
-            <span class="skin-swatch" :style="{ backgroundImage: sk.swatch }"></span>
+          <template #prepend>
+            <span
+              class="skin-swatch"
+              :style="{ backgroundImage: sk.swatch }"
+            />
           </template>
           <v-list-item-title>{{ $t(`skin.${sk.id}`) }}</v-list-item-title>
         </v-list-item>
@@ -75,6 +129,7 @@
     </v-menu>
     <v-btn
       v-tooltip="$t('donate')"
+      :aria-label="$t('donate')"
       icon
       variant="text"
       href="https://donate.alireza0.dev"
@@ -103,11 +158,13 @@ import { SKINS, savedSkin, applySkinAttr, type SkinId } from '@/plugins/skins'
 defineProps<{ isMobile: boolean }>()
 defineEmits<{ toggleDrawer: [] }>()
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- legacy fork code, untyped API payloads
 const servers = computed((): any[] => Data().servers ?? [])
 const currentServer = computed((): string => Data().currentServer)
 const currentServerName = computed((): string => {
   const id = Data().currentServer
   if (!id) return ''
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- legacy fork code, untyped API payloads
   const s = (Data().servers || []).find((x: any) => String(x.id) === id)
   return s?.name ?? id
 })
@@ -139,6 +196,7 @@ const changeSkin = (id: SkinId) => {
   localStorage.setItem('skin', id)
   currentSkin.value = id
 }
+const update = computed(() => Data().update)
 </script>
 
 <style scoped>

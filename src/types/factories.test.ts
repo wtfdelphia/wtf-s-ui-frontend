@@ -47,11 +47,12 @@ describe.each([
 // holding a shared array or object would fail this.
 describe('defaults are not shared between instances', () => {
   it('keeps a nested array private to the instance it came from', () => {
-    const first = createInbound(InTypes.AnyTls) as { padding_scheme?: string[] }
-    const second = createInbound(InTypes.AnyTls) as { padding_scheme?: string[] }
-    first.padding_scheme?.push('injected')
-    expect(second.padding_scheme).not.toContain('injected')
+    const first = createEndpoint(EpTypes.Wireguard) as { address?: string[] }
+    const second = createEndpoint(EpTypes.Wireguard) as { address?: string[] }
+    first.address?.push('injected')
+    expect(second.address).not.toContain('injected')
   })
+
 
   it('keeps a nested object private to the instance it came from', () => {
     const first = createInbound(InTypes.ShadowTLS) as { handshake?: { server_port?: number } }
@@ -91,5 +92,22 @@ describe('inbound secrets', () => {
     const direct = createInbound(InTypes.Direct) as { psk?: string, password?: string }
     expect(direct.psk).toBeUndefined()
     expect(direct.password).toBeUndefined()
+  })
+})
+
+// A created AnyTLS inbound leaves the padding scheme empty, so the core
+// default applies and keeps following the library; the form's scheme switch
+// is where the operator trades it for a generated one. A scheme the caller
+// supplies -- an edit, a duplicate -- is kept.
+describe('anytls padding scheme default', () => {
+  it('starts a new inbound on the core default', () => {
+    const made = createInbound(InTypes.AnyTls) as { padding_scheme?: string[] }
+    expect(made.padding_scheme).toBeUndefined()
+  })
+
+  it('keeps a scheme the caller supplied', () => {
+    const custom = ['stop=4', '0=20-20', '1=200-300']
+    const made = createInbound(InTypes.AnyTls, { padding_scheme: custom }) as { padding_scheme?: string[] }
+    expect(made.padding_scheme).toEqual(custom)
   })
 })

@@ -1,71 +1,101 @@
 <template>
-  <v-dialog transition="dialog-bottom-transition" width="600">
-    <v-card class="rounded-lg" :loading="loading">
+  <v-dialog
+    transition="dialog-bottom-transition"
+    width="600"
+  >
+    <v-card
+      class="rounded-lg"
+      :loading="loading"
+    >
       <v-card-title>{{ $t('quickTemplate.title') }}</v-card-title>
-      <v-divider></v-divider>
+      <v-divider />
       <v-card-text>
         <v-container style="padding: 0;">
           <v-row v-if="hasServers">
             <v-col cols="12">
               <v-select
+                v-model="deployTo"
                 hide-details
                 :label="$t('server.deployTo')"
                 :items="serverOptions"
-                v-model="deployTo">
-              </v-select>
+              />
             </v-col>
           </v-row>
           <v-row>
             <v-col cols="12">
               <v-select
+                v-model="selected"
                 hide-details
                 :label="$t('quickTemplate.pick')"
                 :items="templates"
-                v-model="selected">
-              </v-select>
+              />
             </v-col>
           </v-row>
           <v-row v-if="selectedTemplate">
             <v-col cols="12">
-              <v-card variant="tonal" color="primary">
-                <v-card-text style="font-size: 0.85rem;">{{ selectedTemplate.desc }}</v-card-text>
+              <v-card
+                variant="tonal"
+                color="primary"
+              >
+                <v-card-text style="font-size: 0.85rem;">
+                  {{ selectedTemplate.desc }}
+                </v-card-text>
               </v-card>
             </v-col>
           </v-row>
           <v-row>
-            <v-col cols="12" :sm="needsPort ? 6 : 12">
+            <v-col
+              cols="12"
+              :sm="needsPort ? 6 : 12"
+            >
               <v-text-field
-                :label="$t('client.name')"
                 v-model="form.clientName"
-                hide-details>
-              </v-text-field>
+                :label="$t('client.name')"
+                hide-details
+              />
             </v-col>
-            <v-col cols="12" sm="6" v-if="needsPort">
+            <v-col
+              v-if="needsPort"
+              cols="12"
+              sm="6"
+            >
               <v-text-field
+                v-model.number="form.port"
                 :label="$t('in.port')"
                 type="number"
-                v-model.number="form.port"
-                hide-details>
-              </v-text-field>
+                hide-details
+              />
             </v-col>
-            <v-col cols="12" v-if="needsSni">
+            <v-col
+              v-if="needsSni"
+              cols="12"
+            >
               <v-combobox
+                v-model="form.sni"
                 :label="$t('quickTemplate.sni')"
                 :hint="$t('quickTemplate.sniHint')"
                 persistent-hint
                 :items="sniPresets"
-                v-model="form.sni">
-              </v-combobox>
+              />
             </v-col>
           </v-row>
         </v-container>
       </v-card-text>
       <v-card-actions>
-        <v-spacer></v-spacer>
-        <v-btn color="primary" variant="outlined" @click="closeModal">
+        <v-spacer />
+        <v-btn
+          color="primary"
+          variant="outlined"
+          @click="closeModal"
+        >
           {{ $t('actions.close') }}
         </v-btn>
-        <v-btn color="primary" variant="tonal" :loading="loading" @click="create">
+        <v-btn
+          color="primary"
+          variant="tonal"
+          :loading="loading"
+          @click="create"
+        >
           {{ $t('quickTemplate.create') }}
         </v-btn>
       </v-card-actions>
@@ -83,7 +113,7 @@ import { i18n } from '@/locales'
 import { push } from 'notivue'
 
 export default {
-  props: ['visible'],
+  props: { visible: { type: Boolean, default: false } },
   emits: ['close'],
   data() {
     return {
@@ -98,20 +128,17 @@ export default {
       sniPresets: ['www.apple.com', 'addons.mozilla.org', 'www.amazon.com', 'www.tesla.com', 'www.microsoft.com', 'www.bing.com'],
     }
   },
-  watch: {
-    visible(v: boolean) {
-      if (v) this.reset()
-    },
-  },
   computed: {
     // "Deploy to" — which server the created node lands on. Picking a remote
     // switches the panel context to it (reusing the central-management proxy).
     hasServers(): boolean {
       return (Data().servers || []).length > 0
     },
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- legacy fork code, untyped API payloads
     serverOptions(): any[] {
       return [
         { title: i18n.global.t('server.local'), value: '' },
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- legacy fork code, untyped API payloads
         ...(Data().servers || []).map((s: any) => ({ title: s.name, value: String(s.id) })),
       ]
     },
@@ -131,6 +158,7 @@ export default {
       ]
     },
     descKey(): string {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- legacy fork code, untyped API payloads
       const map: any = {
         'all': 'allDesc',
         'vless-reality': 'vlessRealityDesc',
@@ -143,6 +171,7 @@ export default {
       }
       return map[this.selected]
     },
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- legacy fork code, untyped API payloads
     selectedTemplate(): any {
       // {n} in allDesc = how many protocols "★ All" actually builds, derived
       // from the template list (minus the "all" entry) so the copy never goes
@@ -157,6 +186,11 @@ export default {
     needsPort(): boolean {
       // "All" auto-assigns a distinct port per protocol.
       return this.selected !== 'all'
+    },
+  },
+  watch: {
+    visible(v: boolean) {
+      if (v) this.reset()
     },
   },
   methods: {
@@ -176,6 +210,7 @@ export default {
       // Resolve and lock the client name so every step uses the same value.
       if (!this.form.clientName) this.form.clientName = 'user-' + RandomUtil.randomLowerAndNum(6)
       const clientName = this.form.clientName.trim()
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- legacy fork code, untyped API payloads
       if (Data().clients.some((c: any) => c.name === clientName)) {
         push.error({ message: i18n.global.t('quickTemplate.failName') })
         return
@@ -201,6 +236,7 @@ export default {
           push.success({ title: i18n.global.t('success'), message: i18n.global.t('quickTemplate.success') })
           this.closeModal()
         }
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- legacy fork code, untyped API payloads
       } catch (e: any) {
         push.error({ message: i18n.global.t('error.invalidData') + ': ' + (e?.toString() ?? '') })
       } finally {
@@ -213,6 +249,7 @@ export default {
       push.error({ message: i18n.global.t('error.invalidData') + ': ' + detail })
     },
     tagExists(tag: string): boolean {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- legacy fork code, untyped API payloads
       if (Data().inbounds.some((i: any) => i.tag === tag)) {
         push.error({ message: i18n.global.t('quickTemplate.failName') })
         return true
@@ -223,6 +260,7 @@ export default {
       return (this.form.sni || fallback).trim()
     },
     newClientId(clientName: string): number | null {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- legacy fork code, untyped API payloads
       return Data().clients.find((c: any) => c.name === clientName)?.id ?? null
     },
     async genReality(): Promise<{ priv: string, pub: string } | null> {
@@ -250,17 +288,22 @@ export default {
       })
       return (key.length && cert.length) ? { cert, key } : null
     },
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- legacy fork code, untyped API payloads
     async saveTls(tlsObj: any): Promise<number | null> {
       if (!await Data().save('tls', 'new', tlsObj)) return null
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- legacy fork code, untyped API payloads
       return Data().tlsConfigs.find((t: any) => t.name === tlsObj.name)?.id ?? null
     },
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- legacy fork code, untyped API payloads
     async saveInbound(inbound: any, rollbackTlsId?: number): Promise<number | null> {
       if (!await Data().save('inbounds', 'new', inbound)) {
         if (rollbackTlsId) await Data().save('tls', 'del', rollbackTlsId)
         return null
       }
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- legacy fork code, untyped API payloads
       return Data().inbounds.find((i: any) => i.tag === inbound.tag)?.id ?? null
     },
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- legacy fork code, untyped API payloads
     async saveClient(clientName: string, inboundIds: number[], config: any): Promise<number | null> {
       const client = {
         enable: true,
@@ -309,6 +352,7 @@ export default {
       }
       const tlsId = await this.saveTls(tlsObj)
       if (!tlsId) { this.err('TLS'); return null }
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- legacy fork code, untyped API payloads
       const inbound: any = createInbound('vless', { id: 0, tag, listen: '::', listen_port: port, tls_id: tlsId })
       inbound.addrs = []
       inbound.out_json = {}
@@ -317,6 +361,7 @@ export default {
     async inboundShadowsocks(port: number): Promise<number | null> {
       const tag = 'shadowsocks-' + port
       if (this.tagExists(tag)) return null
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- legacy fork code, untyped API payloads
       const inbound: any = createInbound('shadowsocks', { id: 0, tag, listen: '::', listen_port: port })
       inbound.method = '2022-blake3-aes-256-gcm'
       inbound.password = RandomUtil.randomShadowsocksPassword(32)
@@ -332,6 +377,7 @@ export default {
       // TUIC/VMess need an ALPN on the TLS server or the handshake fails
       // ("server did not select an ALPN protocol"). prepareTls copies the
       // server alpn to the client side, so the share link carries it too.
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- legacy fork code, untyped API payloads
       const server: any = { enabled: true, server_name: sni, certificate: ss.cert, key: ss.key }
       if (alpn && alpn.length) server.alpn = alpn
       const tlsObj = {
@@ -342,6 +388,7 @@ export default {
       }
       const tlsId = await this.saveTls(tlsObj)
       if (!tlsId) { this.err('TLS'); return null }
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- legacy fork code, untyped API payloads
       const inbound: any = createInbound(type, { id: 0, tag, listen: '::', listen_port: port, tls_id: tlsId })
       inbound.addrs = []
       inbound.out_json = {}
@@ -359,6 +406,7 @@ export default {
       if (!id) return null
       return this.saveClient(clientName, [id], { shadowsocks: { name: clientName, password: RandomUtil.randomShadowsocksPassword(32) } })
     },
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- legacy fork code, untyped API payloads
     async buildSelfSigned(port: number, clientName: string, type: string, tagPrefix: string, config: any, alpn?: string[]): Promise<number | null> {
       const id = await this.inboundSelfSigned(port, type, tagPrefix, this.sniOr('www.bing.com'), alpn)
       if (!id) return null
@@ -368,9 +416,10 @@ export default {
     // ---- all protocols, one shared client -------------------------------
     async buildAll(clientName: string): Promise<number | null> {
       const sni = this.sniOr('www.apple.com')
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- legacy fork code, untyped API payloads
       const used = new Set<number>(Data().inbounds.map((i: any) => i.listen_port))
       const pickPort = (): number => {
-        let p = 0
+        let p: number
         do { p = RandomUtil.randomIntRange(10000, 60000) } while (used.has(p))
         used.add(p)
         return p

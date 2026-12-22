@@ -32,43 +32,107 @@
     @close="exportModal = false"
   />
   <QrCode
+    :id="qrcode.id"
     v-model="qrcode.visible"
     :visible="qrcode.visible"
-    :id="qrcode.id"
     @close="qrcode.visible = false"
   />
-  <v-dialog v-model="clearConfirm" width="380">
-    <v-card class="rounded-lg" :title="$t('quickTemplate.clearAll')">
-      <v-divider></v-divider>
+  <v-dialog
+    v-model="clearConfirm"
+    width="380"
+  >
+    <v-card
+      class="rounded-lg"
+      :title="$t('quickTemplate.clearAll')"
+    >
+      <v-divider />
       <v-card-text>{{ $t('quickTemplate.clearAllConfirm') }}</v-card-text>
       <v-card-actions>
-        <v-spacer></v-spacer>
-        <v-btn color="success" variant="outlined" @click="clearConfirm = false">{{ $t('no') }}</v-btn>
-        <v-btn color="error" variant="tonal" :loading="clearLoading" @click="delAllInbounds">{{ $t('yes') }}</v-btn>
+        <v-spacer />
+        <v-btn
+          color="success"
+          variant="outlined"
+          @click="clearConfirm = false"
+        >
+          {{ $t('no') }}
+        </v-btn>
+        <v-btn
+          color="error"
+          variant="tonal"
+          :loading="clearLoading"
+          @click="delAllInbounds"
+        >
+          {{ $t('yes') }}
+        </v-btn>
       </v-card-actions>
     </v-card>
   </v-dialog>
-  <v-dialog v-model="picker.visible" width="320">
-    <v-card class="rounded-lg" :title="$t('pages.clients')">
-      <v-divider></v-divider>
-      <v-list density="compact" nav>
-        <v-list-item v-for="c in picker.clients" :key="c.id" link @click="pickClient(c.id)">
-          <template v-slot:prepend><v-icon icon="mdi-qrcode"></v-icon></template>
+  <v-dialog
+    v-model="picker.visible"
+    width="320"
+  >
+    <v-card
+      class="rounded-lg"
+      :title="$t('pages.clients')"
+    >
+      <v-divider />
+      <v-list
+        density="compact"
+        nav
+      >
+        <v-list-item
+          v-for="c in picker.clients"
+          :key="c.id"
+          link
+          @click="pickClient(c.id)"
+        >
+          <template #prepend>
+            <v-icon icon="mdi-qrcode" />
+          </template>
           <v-list-item-title>{{ c.name }}</v-list-item-title>
         </v-list-item>
       </v-list>
     </v-card>
   </v-dialog>
   <v-row>
-    <v-col cols="12" justify="center" align="center">
-      <v-btn color="primary" @click="showModal(0)">{{ $t('actions.add') }}</v-btn>
-      <v-btn color="primary" variant="tonal" class="ms-2" prepend-icon="mdi-flash" @click="templateModal = true">
+    <v-col
+      cols="12"
+      justify="center"
+      align="center"
+    >
+      <v-btn
+        color="primary"
+        @click="showModal(0)"
+      >
+        {{ $t('actions.add') }}
+      </v-btn>
+      <v-btn
+        color="primary"
+        variant="tonal"
+        class="ms-2"
+        prepend-icon="mdi-flash"
+        @click="templateModal = true"
+      >
         {{ $t('quickTemplate.btn') }}
       </v-btn>
-      <v-btn color="primary" variant="tonal" class="ms-2" prepend-icon="mdi-export-variant" @click="exportModal = true">
+      <v-btn
+        color="primary"
+        variant="tonal"
+        class="ms-2"
+        prepend-icon="mdi-export-variant"
+        @click="exportModal = true"
+      >
         {{ $t('exportLinks.btn') }}
       </v-btn>
-      <v-btn v-if="inbounds.length > 0" color="error" variant="tonal" class="ms-2" prepend-icon="mdi-delete-sweep" :loading="clearLoading" @click="clearConfirm = true">
+      <v-btn
+        v-if="inbounds.length > 0"
+        color="error"
+        variant="tonal"
+        class="ms-2"
+        prepend-icon="mdi-delete-sweep"
+        :loading="clearLoading"
+        @click="clearConfirm = true"
+      >
         {{ $t('quickTemplate.clearAll') }}
       </v-btn>
     </v-col>
@@ -87,7 +151,20 @@
         elevation="5"
         min-width="200"
         :title="item.tag"
+        :class="{ 'inbound-disabled': item.enable === false }"
       >
+        <template #append>
+          <v-switch
+            :model-value="item.enable !== false"
+            :loading="toggling[item.id]"
+            :disabled="toggling[item.id]"
+            :aria-label="$t('enable')"
+            color="success"
+            density="compact"
+            hide-details
+            @update:model-value="(val:any) => toggleEnable(item, !!val)"
+          />
+        </template>
         <v-card-subtitle style="margin-top: -15px;">
           <v-row>
             <v-col>{{ item.type }}</v-col>
@@ -163,6 +240,7 @@
         <v-divider />
         <v-card-actions style="padding: 0;">
           <v-btn
+            :aria-label="$t('actions.edit')"
             icon="mdi-file-edit"
             @click="showModal(item.id)"
           >
@@ -174,6 +252,7 @@
             />
           </v-btn>
           <v-btn
+            :aria-label="$t('actions.del')"
             icon="mdi-file-remove"
             style="margin-inline-start:0;"
             color="warning"
@@ -216,6 +295,7 @@
             </v-card>
           </v-overlay>
           <v-btn
+            :aria-label="$t('actions.clone')"
             icon="mdi-content-duplicate"
             :loading="cloneLoading"
             @click="clone(item.id)"
@@ -227,11 +307,25 @@
               :text="$t('actions.clone')"
             />
           </v-btn>
-          <v-btn icon="mdi-qrcode" v-if="item.users && item.users.length > 0" @click="showInboundQr(item)">
+          <v-btn
+            v-if="item.users && item.users.length > 0"
+            :aria-label="$t('client.links')"
+            icon="mdi-qrcode"
+            @click="showInboundQr(item)"
+          >
             <v-icon />
-            <v-tooltip activator="parent" location="top" :text="$t('client.links')"></v-tooltip>
+            <v-tooltip
+              activator="parent"
+              location="top"
+              :text="$t('client.links')"
+            />
           </v-btn>
-          <v-btn icon="mdi-chart-line" @click="showStats(item.tag)" v-if="Data().enableTraffic">
+          <v-btn
+            v-if="Data().enableTraffic"
+            :aria-label="$t('stats.graphTitle')"
+            icon="mdi-chart-line"
+            @click="showStats(item.tag)"
+          >
             <v-icon />
             <v-tooltip
               activator="parent"
@@ -254,7 +348,7 @@ import ExportLinks from '@/layouts/modals/ExportLinks.vue'
 import Stats from '@/layouts/modals/Stats.vue'
 import Sessions from '@/layouts/modals/Sessions.vue'
 import { computed, ref } from 'vue'
-import { createInbound, Inbound } from '@/types/inbounds'
+import { cloneInbound, Inbound } from '@/types/inbounds'
 import { tls } from '@/types/tls'
 import RandomUtil from '@/plugins/randomUtil'
 
@@ -307,11 +401,15 @@ const qrcode = ref({
 // several -> let the user pick which one.
 const picker = ref({
   visible: false,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- legacy fork code, untyped API payloads
   clients: <any[]>[],
 })
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- legacy fork code, untyped API payloads
 const clientsOf = (item: any): any[] => {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- legacy fork code, untyped API payloads
   return Data().clients.filter((c: any) => Array.isArray(c.inbounds) && c.inbounds.includes(item.id))
 }
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- legacy fork code, untyped API payloads
 const showInboundQr = (item: any) => {
   const cls = clientsOf(item)
   if (cls.length === 0) return
@@ -347,6 +445,19 @@ const delInbound = async (id: number) => {
   if (success) delOverlay.value[index] = false
 }
 
+const toggling = ref<Record<number, boolean>>({})
+
+const toggleEnable = async (item: Inbound, val: boolean) => {
+  if ((item.enable !== false) === val) return
+  toggling.value = { ...toggling.value, [item.id]: true }
+  const full = (await Data().loadInbounds([item.id]))[0]
+  if (full?.id) {
+    full.enable = val
+    await Data().save("inbounds", "edit", full)
+  }
+  toggling.value = { ...toggling.value, [item.id]: false }
+}
+
 let cloneLoading = ref(false)
 
 const clone = async (id: number) => {
@@ -354,11 +465,7 @@ const clone = async (id: number) => {
   const inboundArray = await Data().loadInbounds([id])
   const inbound = inboundArray[0]
   let newTag = inbound.type + "-" + RandomUtil.randomSeq(3)
-  const newInbound = createInbound(inbound.type, { ...inbound,
-    id: 0,
-    tag: newTag,
-    listen_port: RandomUtil.randomIntRange(10000, 60000),
-  })
+  const newInbound = cloneInbound(inbound, newTag, RandomUtil.randomIntRange(10000, 60000))
   await Data().save("inbounds", "new", newInbound)
   cloneLoading.value = false
 }
@@ -390,3 +497,8 @@ const closeSessions = () => {
   sessions.value.visible = false
 }
 </script>
+<style scoped>
+.inbound-disabled {
+  opacity: 0.6;
+}
+</style>

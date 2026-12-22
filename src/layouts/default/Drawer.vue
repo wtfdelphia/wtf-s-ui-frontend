@@ -40,7 +40,11 @@
       </v-list-item>
     </v-list>
     <template #append>
-      <v-list-item prepend-icon="mdi-logout" :title="$t('menu.logout')" @click="Logout"></v-list-item>
+      <v-list-item
+        prepend-icon="mdi-logout"
+        :title="$t('menu.logout')"
+        @click="Logout"
+      />
     </template>
   </v-navigation-drawer>
 </template>
