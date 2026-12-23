@@ -70,9 +70,13 @@
           v-if="isOpenVpn"
           :data="endpoint"
         />
-        <!-- static_key mode has no TLS session to configure. -->
+        <!-- static_key mode has no TLS session to configure. Switching between
+             client and server replaces the endpoint object, but the v-if holds
+             for both, so the key forces a remount: the form sets up its tls
+             block and its server/client defaults only when it is created. -->
         <OpenVpnTls
           v-if="isOpenVpn && endpoint.mode == 'tls'"
+          :key="endpoint.type"
           :data="endpoint"
         />
         <Dial
@@ -157,6 +161,11 @@ export default {
       if (id > 0) {
         const newData = JSON.parse(this.$props.data)
         this.endpoint = createEndpoint(newData.type, newData)
+        // An openvpn-server saved before it had client-config extras comes
+        // back with a null ext, and the form edits that object in place.
+        if (this.endpoint.type == EpTypes.OpenVPNServer && !this.endpoint.ext) {
+          this.endpoint.ext = {}
+        }
         this.title = "edit"
       }
       else {
@@ -240,14 +249,24 @@ export default {
       // sing-box reads an empty path as one it cannot open. An option switched
       // on and then left alone drops out the same way, and a TLS form that ends
       // up with nothing in it at all goes with it.
-      if (this.endpoint.tls) {
-        this.pruneEmpty(this.endpoint.tls)
-        if (Object.keys(this.endpoint.tls).length == 0) delete this.endpoint.tls
+      //
+      // All of that is done to a copy. The TLS forms stay mounted while the
+      // save is in flight and read endpoint.tls without a guard, so deleting it
+      // from the live object threw on the next render; and when the server
+      // refuses the save, the form must still hold what the operator typed.
+      const endpoint = JSON.parse(JSON.stringify(this.endpoint))
+      if (endpoint.tls) {
+        this.pruneEmpty(endpoint.tls)
+        if (Object.keys(endpoint.tls).length == 0) delete endpoint.tls
+      }
+      // A user row left without a name can never log in.
+      if (Array.isArray(endpoint.users)) {
+        endpoint.users = endpoint.users.filter((u: { username?: string }) => u.username?.trim())
       }
 
       // save data
       this.loading = true
-      const success = await Data().save("endpoints", this.$props.id == 0 ? "new" : "edit", this.endpoint)
+      const success = await Data().save("endpoints", this.$props.id == 0 ? "new" : "edit", endpoint)
       if (success) this.closeModal()
       this.loading = false
     },

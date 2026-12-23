@@ -14,6 +14,7 @@
           <v-spacer />
           <v-col cols="auto">
             <v-icon
+              :aria-label="$t('actions.close')"
               icon="mdi-close-box"
               @click="$emit('close')"
             />
@@ -37,8 +38,12 @@
           fixed-tabs
           align-tabs="center"
         >
-          <v-tab value="link">{{ $t('client.links') }}</v-tab>
-          <v-tab value="sub">{{ $t('setting.sub') }}</v-tab>
+          <v-tab value="link">
+            {{ $t('client.links') }}
+          </v-tab>
+          <v-tab value="sub">
+            {{ $t('setting.sub') }}
+          </v-tab>
         </v-tabs>
         <v-window
           v-model="tab"
@@ -86,6 +91,28 @@
                 <v-chip>SING-BOX (scan only)</v-chip><br>
                 <QrcodeVue
                   :value="singbox"
+                  :size="size"
+                  :margin="1"
+                  style="border-radius: .8rem; cursor: not-allowed;"
+                />
+              </v-col>
+            </v-row>
+            <v-row>
+              <v-col style="text-align: center;">
+                <v-chip>HAPP (scan only)</v-chip><br>
+                <QrcodeVue
+                  :value="happ"
+                  :size="size"
+                  :margin="1"
+                  style="border-radius: .8rem; cursor: not-allowed;"
+                />
+              </v-col>
+            </v-row>
+            <v-row>
+              <v-col style="text-align: center;">
+                <v-chip>GHOSTLANE (scan only)</v-chip><br>
+                <QrcodeVue
+                  :value="ghostlane"
                   :size="size"
                   :margin="1"
                   style="border-radius: .8rem; cursor: not-allowed;"
@@ -145,6 +172,14 @@ export default {
     singbox() {
       const url = Data().subURI + this.client.name + "?format=json"
       return "sing-box://import-remote-profile?url=" +  encodeURIComponent(url) + "#" + this.client.name
+    },
+    // Happ takes the subscription URL as it is, unencoded, after happ://add/.
+    happ() {
+      return "happ://add/" + this.clientSub + "?format=happ"
+    },
+    // Ghostlane takes the subscription URL the same way and reads the plain links.
+    ghostlane() {
+      return "ghostlane://add/" + this.clientSub
     },
     clientLinks() {
       return this.client.links?? []

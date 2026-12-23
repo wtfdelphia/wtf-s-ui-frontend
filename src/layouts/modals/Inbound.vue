@@ -191,6 +191,7 @@
                     :key="index"
                   >
                     {{ $t('in.addr') }} #{{ (index+1) }} <v-icon
+                      :aria-label="$t('actions.del')"
                       icon="mdi-delete"
                       color="error"
                       @click="inbound.addrs?.splice(index,1)"
@@ -300,6 +301,7 @@ export default {
         InTypes.TUIC,
         InTypes.Hysteria2,
         InTypes.Naive,
+        InTypes.Snell,
       ],
       HasTls: [
         InTypes.HTTP,
@@ -397,6 +399,8 @@ export default {
       const prevConfig = noListen
         ? { id: this.inbound.id, tag: tag }
         : { id: this.inbound.id, tag: tag, listen: this.inbound.listen?? "::", listen_port: this.inbound.listen_port }
+      // The switch is not part of the type: a disabled inbound stays disabled
+      if (this.inbound.enable !== undefined) Object.assign(prevConfig, { enable: this.inbound.enable })
       this.inbound = createInbound(this.inbound.type, prevConfig)
       if (this.HasInData.includes(this.inbound.type)){
         this.inbound.addrs = []

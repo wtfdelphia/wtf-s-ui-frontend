@@ -32,6 +32,9 @@ export interface LoadedData {
   os?: string
   enableTraffic?: boolean
   config?: Config
+  // Identifies the stored config `config` was read from; sent back on a config
+  // save so the server can refuse one made from a stale page.
+  configStamp?: string
   clients?: Client[]
   inbounds?: Inbound[]
   outbounds?: Outbound[]
@@ -39,6 +42,18 @@ export interface LoadedData {
   endpoints?: Endpoint[]
   tls?: tls[]
   servers?: Server[]
+}
+
+// What api/checkUpdate answers with. The server caches the lookup and answers
+// with an empty `latest` when GitHub could not be reached. `method` is how this
+// installation can take the update: in place under systemd, by pulling the
+// image under docker, or by hand from the shell.
+export interface UpdateInfo {
+  current: string
+  latest: string
+  url: string
+  hasUpdate: boolean
+  method: 'systemd' | 'docker' | 'manual'
 }
 
 // The duplicate-tag check works on any of the four lists without caring which
@@ -55,8 +70,12 @@ const Data = defineStore('Data', {
     // The core is stopped on purpose. Polled with the rest so every page can
     // say so, not just the one that turned it on.
     maintenance: false,
+    // A newer release, looked up once per page load.
+    update: <UpdateInfo | null>null,
+    updateVisible: false,
     onlines: <Onlines>{inbound: [], outbound: [], user: []},
     config: <Config>{},
+    configStamp: "",
     inbounds: <Inbound[]>[],
     outbounds: <Outbound[]>[],
     services: <Srv[]>[],
@@ -73,6 +92,7 @@ const Data = defineStore('Data', {
       if (msg.success) {
         this.servers = msg.obj?.servers ?? []
         // If the server we're managing was removed, fall back to local.
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- legacy fork code, untyped API payloads
         if (this.currentServer && !this.servers.some((s: any) => String(s.id) === this.currentServer)) {
           this.currentServer = ''
           localStorage.setItem('currentServer', '')
@@ -126,6 +146,10 @@ const Data = defineStore('Data', {
         this.setCurrentServer('')
       }
     },
+    async checkUpdate() {
+      const msg = await HttpUtils.get<UpdateInfo>('api/checkUpdate')
+      if (msg.success && msg.obj?.hasUpdate) this.update = msg.obj
+    },
     setNewData(data: LoadedData) {
       this.lastLoad = Math.floor((new Date()).getTime()/1000)
       if (data.subURI) this.subURI = data.subURI
@@ -135,6 +159,7 @@ const Data = defineStore('Data', {
       // the page was reloaded.
       if (Object.hasOwn(data, 'enableTraffic')) this.enableTraffic = data.enableTraffic ?? false
       if (data.config) this.config = data.config
+      if (data.configStamp) this.configStamp = data.configStamp
       if (Object.hasOwn(data, 'clients')) this.clients = data.clients ?? []
       if (Object.hasOwn(data, 'inbounds')) this.inbounds = data.inbounds ?? []
       if (Object.hasOwn(data, 'outbounds')) this.outbounds = data.outbounds ?? []
@@ -164,9 +189,17 @@ const Data = defineStore('Data', {
         object: object,
         action: action,
         data: JSON.stringify(data, null, 2),
-        initUsers: initUsers?.join(',') ?? undefined
+        initUsers: initUsers?.join(',') ?? undefined,
+        // Every page saves the whole config as it holds it, so a page that
+        // went stale -- open across a restore, or in another tab -- would
+        // write its old config, rules and all, over the stored one (#1374).
+        configBase: object === 'config' ? this.configStamp : undefined,
       }
       const msg = await HttpUtils.post<LoadedData>('api/save', postData)
+      if (!msg.success && object === 'config') {
+        // Refused, most likely as stale: fetch everything on the next poll.
+        this.lastLoad = 0
+      }
       if (msg.success) {
         const objectName = ['tls', 'config'].includes(object) ? object : object.substring(0, object.length - 1)
         push.success({

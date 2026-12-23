@@ -4,6 +4,7 @@ import { Dial } from "./dial"
 import { Transport } from "./transport"
 import RandomUtil from "@/plugins/randomUtil"
 import { QuicFields } from './httpClient'
+import type { Hysteria2Realm } from './outbounds'
 
 export const InTypes = {
   Direct: 'direct',
@@ -55,6 +56,8 @@ interface InboundBasics extends Listen {
   id: number
   type: InType
   tag: string
+  // Absent means enabled; a disabled inbound is kept but not run
+  enable?: boolean
   tls_id: number
   addrs?: Addr[]
   // The outbound block a client link is built from, shaped by protocol.
@@ -133,13 +136,17 @@ export interface TUIC extends InboundBasics, QuicFields {
   zero_rtt_handshake?: boolean
   heartbeat?: string
 }
+// The packet sizes apply to gecko only; left out, sing-box uses 512 and 1200
+export interface Hysteria2Obfs {
+  type?: "salamander" | "gecko"
+  password: string
+  min_packet_size?: number
+  max_packet_size?: number
+}
 export interface Hysteria2 extends InboundBasics, QuicFields {
   up_mbps?: number
   down_mbps?: number
-  obfs?: {
-    type?: "salamander"
-    password: string
-  }
+  obfs?: Hysteria2Obfs
   ignore_client_bandwidth?: boolean
   masquerade?: string | {
     type: string
@@ -151,6 +158,7 @@ export interface Hysteria2 extends InboundBasics, QuicFields {
     content?: string
   }
   brutal_debug?: boolean
+  realm?: Hysteria2Realm
 }
 export interface Tun extends InboundBasics {
   interface_name?: string
@@ -158,6 +166,7 @@ export interface Tun extends InboundBasics {
   mtu?: number
   udp_timeout?: string
   stack?: string
+  endpoint_independent_nat?: boolean
   auto_route?: boolean
   strict_route?: boolean
   auto_redirect?: boolean
@@ -165,8 +174,8 @@ export interface Tun extends InboundBasics {
   auto_redirect_iproute2_fallback_rule_index?: number
   // auto_redirect_input_mark?: string
   // auto_redirect_output_mark?: string
-  // route_address?: string[]
-  // route_exclude_address?: string[]
+  route_address?: string[]
+  route_exclude_address?: string[]
   // include_interface?: string[]
   // exclude_interface?: string[]
   // include_uid?: string[]
@@ -246,17 +255,8 @@ const defaultValues: Record<InType, Inbound> = {
   tuic: <TUIC>{ type: InTypes.TUIC, congestion_control: "cubic", tls_id: 0 },
   hysteria2: <Hysteria2>{ type: InTypes.Hysteria2, tls_id: 0 },
   vless: <VLESS>{ type: InTypes.VLESS, tls_id: 0, transport: {} },
-  anytls: <AnyTls>{ type: InTypes.AnyTls, tls_id: 0, padding_scheme: [
-    "stop=8",
-    "0=30-30",
-    "1=100-400",
-    "2=400-500,c,500-1000,c,500-1000,c,500-1000,c,500-1000",
-    "3=9-9,500-1000",
-    "4=500-1000",
-    "5=500-1000",
-    "6=500-1000",
-    "7=500-1000"
-  ]},
+  // No padding_scheme: empty means the core default, which follows the library.
+  anytls: <AnyTls>{ type: InTypes.AnyTls, tls_id: 0 },
   tun: <Tun>{ type: InTypes.Tun, mtu: 9000, stack: 'system', udp_timeout: '5m', auto_route: false },
   redirect: <Redirect>{ type: InTypes.Redirect },
   tproxy: <TProxy>{ type: InTypes.TProxy },
@@ -288,4 +288,27 @@ export function createInbound<T extends Inbound>(type: InType,json?: Partial<T>)
   const defaultObject: Inbound = { ...structuredClone(defaultValues[type] ?? {}), ...(json ?? {}) }
   generateSecrets(defaultObject)
   return defaultObject
+}
+
+// A clone is a new inbound on a new port. Client links are built from addrs, so
+// an entry that still pointed at the source's listen port would send clients to
+// the original inbound. Entries on another port (a CDN on 443, say) were set up
+// that way on purpose and are kept.
+export function cloneInbound(source: Inbound, tag: string, listenPort: number): Inbound {
+  const copy = createInbound(source.type, {
+    ...source,
+    id: 0,
+    tag,
+    listen_port: listenPort,
+    // An inbound's clients live on the client rows, so the copy starts with
+    // none. With no users a mixed, socks or http inbound lets everybody in,
+    // and shadowsocks and snell accept the copied key alone. Keep the clone
+    // switched off until the operator has assigned clients and turns it on.
+    enable: false,
+  })
+  if (copy.addrs) {
+    copy.addrs = copy.addrs.map(addr =>
+      addr.server_port === source.listen_port ? { ...addr, server_port: listenPort } : addr)
+  }
+  return copy
 }

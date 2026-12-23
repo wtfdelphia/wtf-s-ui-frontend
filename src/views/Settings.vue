@@ -46,18 +46,6 @@
             {{ $t('actions.restartApp') }}
           </v-btn>
         </v-col>
-        <!-- Self-update (qs44): only appears when the backend reports a newer release. -->
-        <v-col cols="auto" v-if="updateInfo?.updateAvailable">
-          <v-btn
-            variant="outlined"
-            color="success"
-            :loading="updating"
-            :disabled="stateChange"
-            @click="updatePanel"
-          >
-            {{ $t('actions.updatePanel') }} {{ updateInfo.latestVersion }}
-          </v-btn>
-        </v-col>
         <!-- The core cannot be held down any other way: a plain stop is undone by
            the watchdog within five seconds. -->
         <v-col cols="auto">
@@ -168,6 +156,19 @@
               md="4"
             >
               <v-text-field
+                v-model="settings.trustedProxies"
+                v-tooltip:top="$t('setting.trustedProxiesHint')"
+                :label="$t('setting.trustedProxies')"
+                hide-details
+                placeholder="127.0.0.0/8,::1/128"
+              />
+            </v-col>
+            <v-col
+              cols="12"
+              sm="6"
+              md="4"
+            >
+              <v-text-field
                 v-model.number="sessionMaxAge"
                 type="number"
                 min="0"
@@ -230,6 +231,37 @@
               />
             </v-col>
           </v-row>
+          <v-row>
+            <v-col
+              cols="12"
+              sm="6"
+              md="4"
+            >
+              <v-switch
+                v-model="changesLog"
+                v-tooltip:top="$t('setting.changesLogHint')"
+                color="primary"
+                :label="$t('setting.changesLog')"
+                hide-details
+              />
+            </v-col>
+            <v-col
+              cols="12"
+              sm="6"
+              md="4"
+            >
+              <v-text-field
+                v-model.number="changesAge"
+                v-tooltip:top="$t('setting.changesAgeHint')"
+                type="number"
+                min="0"
+                :disabled="!changesLog"
+                :label="$t('setting.changesAge')"
+                :suffix="$t('date.d')"
+                hide-details
+              />
+            </v-col>
+          </v-row>
         </v-window-item>
 
         <v-window-item value="t2">
@@ -255,6 +287,18 @@
                 v-model="subShowInfo"
                 color="primary"
                 :label="$t('setting.subInfo')"
+                hide-details
+              />
+            </v-col>
+            <v-col
+              cols="12"
+              sm="6"
+              md="4"
+            >
+              <v-switch
+                v-model="subRemarkPrefix"
+                color="primary"
+                :label="$t('setting.subRemarkPrefix')"
                 hide-details
               />
             </v-col>
@@ -359,6 +403,22 @@
               />
             </v-col>
           </v-row>
+          <v-row>
+            <v-col
+              cols="12"
+              md="8"
+            >
+              <v-textarea
+                v-model="settings.subCustomHeaders"
+                v-tooltip:top="$t('setting.subCustomHeadersHint')"
+                :label="$t('setting.subCustomHeaders')"
+                :placeholder="'announce: Hello!\nannounce-url: https://example.com/'"
+                auto-grow
+                rows="3"
+                hide-details
+              />
+            </v-col>
+          </v-row>
         </v-window-item>
 
         <v-window-item value="t3">
@@ -394,6 +454,7 @@ const settings = ref({
 	webKeyFile: "",
   webPath: "/app/",
   webURI: "",
+  trustedProxies: "127.0.0.0/8,::1/128",
 	sessionMaxAge: "0",
   trafficAge: "30",
   statsBucketSeconds: "60",
@@ -407,44 +468,27 @@ const settings = ref({
 	subUpdates: "12",
 	subEncode: "true",
 	subShowInfo: "false",
+	subRemarkPrefix: "true",
 	subURI: "",
+	subCustomHeaders: "",
   subJsonExt: "",
   subClashExt: "",
   subClashNoDefGrp: "false",
   subClashSprtAll: "false",
   subClashUdp: "false",
   globalReset: "",
+  changesLog: "true",
+  changesAge: "0",
 })
 
 // The panel settings, exactly as the block above spells them out.
 type PanelSettings = typeof settings.value
 
-// Self-update state (qs44): updateInfo is polled once on mount; the button
-// only shows when the backend reports a newer release.
-const updateInfo = ref<{ updateAvailable?: boolean; latestVersion?: string } | null>(null)
-const updating = ref(false)
-
 onMounted(async () => {
   loading.value = true
   await loadData()
   loading.value = false
-  // 版本检查放在最后、且不接管 loading:GitHub 不通的时候(被墙、限流)
-  // 不该把整个设置页卡住,查不到就当没有更新。
-  const msg = await HttpUtils.get<{ updateAvailable?: boolean; latestVersion?: string }>('api/updateInfo')
-  if (msg.success) updateInfo.value = msg.obj
 })
-
-const updatePanel = async () => {
-  if (!confirm(i18n.global.t('actions.updateConfirm'))) return
-  updating.value = true
-  const msg = await HttpUtils.post('api/updatePanel', {})
-  updating.value = false
-  if (msg.success) {
-    // 不自动跳转:更新要下载新二进制再重启,耗时不定,自动刷新多半会撞上
-    // 面板还没起来的空档,反而像是更新失败了。
-    push.success({ title: i18n.global.t('actions.updateStarted'), duration: 10000 })
-  }
-}
 
 const loadData = async () => {
   loading.value = true
@@ -462,7 +506,11 @@ const setData = (data: PanelSettings) => {
 
 const save = async () => {
   loading.value = true
-  const msg = await HttpUtils.post<{ settings: PanelSettings }>('api/save', { object: 'settings', action: 'set', data: JSON.stringify(settings.value) })
+  // Only what this form changed. Posting the whole form wrote back every value
+  // it was loaded with, so a page left open across a restore -- or in another
+  // tab -- silently undid whatever had changed since (#1374).
+  const changed = FindDiff.changed(settings.value, oldSettings.value)
+  const msg = await HttpUtils.post<{ settings: PanelSettings }>('api/save', { object: 'settings', action: 'set', data: JSON.stringify(changed) })
   if (msg.success) {
     push.success({
       title: i18n.global.t('success'),
@@ -537,6 +585,11 @@ const subShowInfo = computed({
   set: (v:boolean) => { settings.value.subShowInfo = v ? "true" : "false" }
 })
 
+const subRemarkPrefix = computed({
+  get: () => { return settings.value.subRemarkPrefix == "true" },
+  set: (v:boolean) => { settings.value.subRemarkPrefix = v ? "true" : "false" }
+})
+
 const webPort = computed({
   get: () => { return settings.value.webPort.length>0 ? parseInt(settings.value.webPort) : 2095 },
   set: (v:number) => { settings.value.webPort = v>0 ? v.toString() : "2095" }
@@ -550,6 +603,16 @@ const sessionMaxAge = computed({
 const trafficAge = computed({
   get: () => { return settings.value.trafficAge.length>0 ? parseInt(settings.value.trafficAge) : 0 },
   set: (v:number) => { settings.value.trafficAge = v>0 ? v.toString() : "0" }
+})
+
+const changesLog = computed({
+  get: () => { return settings.value.changesLog != "false" },
+  set: (v:boolean) => { settings.value.changesLog = v ? "true" : "false" }
+})
+
+const changesAge = computed({
+  get: () => { return settings.value.changesAge?.length>0 ? parseInt(settings.value.changesAge) : 0 },
+  set: (v:number) => { settings.value.changesAge = v>0 ? Math.floor(v).toString() : "0" }
 })
 
 const statsBucketSeconds = computed({
