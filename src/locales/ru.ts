@@ -165,6 +165,9 @@ export default {
     closeSessions: "Отключить пользователя",
     moveUp: "Переместить вверх",
     moveDown: "Переместить вниз",
+    sort: "Изменить порядок",
+    import: "Импорт",
+    replace: "Заменить",
     apply: "Применить",
   },
   urlTest: {
@@ -594,6 +597,7 @@ export default {
     delay: "Задержка",
   },
   rule: {
+    name: "Имя",
     add: "Добавить правило",
     simple: "Простое",
     logical: "Логическое",

@@ -31,7 +31,19 @@ export const actionKeys = [
   'sniffer',
   'timeout',
   'strategy',
-  'server'
+  'server',
+  // these have no input in the form
+  'network_strategy',
+  'fallback_delay',
+  'tls_fragment',
+  'tls_fragment_fallback_delay',
+  'tls_record_fragment',
+  'tls_spoof',
+  'tls_spoof_method',
+  'disable_cache',
+  'disable_optimistic_cache',
+  'rewrite_ttl',
+  'client_subnet',
 ]
 export interface logicalRule extends generalRule {
   type: 'logical' | 'simple'
@@ -85,4 +97,14 @@ export interface ruleset {
   url?: string
   http_client?: HttpClientRef
   update_interval?: string
+}
+// A rule as the panel stores it: a route rule or a DNS rule, with the name the
+// operator gave it. The name never reaches sing-box.
+export interface RuleRow<T = Record<string, unknown>> {
+  id: number
+  name: string
+  rule: T
+  // Identifies the content of the row. An edit sends it back, and is refused
+  // when somebody else changed the row meanwhile.
+  stamp: string
 }

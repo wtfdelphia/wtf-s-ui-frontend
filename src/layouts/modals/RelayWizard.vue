@@ -199,15 +199,14 @@ export default {
         if (!await Data().save('outbounds', 'new', outbound)) return
 
         // 4) Add a route rule: entry inbound(s) -> this landing outbound.
-        const config = JSON.parse(JSON.stringify(Data().config || {}))
-        if (!config.route) config.route = {}
-        if (!Array.isArray(config.route.rules)) config.route.rules = []
-        config.route.rules.push({ inbound: [...this.form.inbounds], action: 'route', outbound: tag })
+        // Since v1.7.0 rules are saved as their own objects and hot-applied
+        // (no core restart, no whole-config save).
+        if (!await Data().save('rules', 'new', {
+          name: 'relay-' + tag,
+          rule: { inbound: [...this.form.inbounds], action: 'route', outbound: tag },
+        })) return
 
-        // 5) Save the full config (restarts the core: loads the outbound + route).
-        if (!await Data().save('config', 'set', config)) return
-
-        // 6) Test the landing connectivity.
+        // 5) Test the landing connectivity.
         const test = await HttpUtils.get<{ OK?: boolean; Delay?: number; Error?: string }>('api/checkOutbound', { tag })
         if (test.success && test.obj?.OK) {
           this.result = { ok: true, text: i18n.global.t('relay.testOk') + ': ' + test.obj.Delay + i18n.global.t('date.ms') }

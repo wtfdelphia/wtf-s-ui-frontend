@@ -1,6 +1,6 @@
+// The dns section of the base config. Its servers and rules are stored apart,
+// one row each, and the panel keeps them in Data().dnsServers and dnsRules.
 export interface Dns {
-  servers: DnsServer[]
-  rules: dnsRule[]
   final?: string
   strategy?: string
   disable_cache?: boolean,
@@ -100,6 +100,13 @@ export const actionDnsRuleKeys = [
   'answer',
   'ns',
   'extra',
+  // these have no input in the form
+  'race',
+  'tag',
+  'speculative',
+  'timeout',
+  'disable_optimistic_cache',
+  'remove_client_subnet',
 ]
 export interface logicalDnsRule extends generalDnsRule {
   type: 'logical' | 'simple'

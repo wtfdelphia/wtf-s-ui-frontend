@@ -304,18 +304,16 @@ const pickClient = (id: number) => {
 }
 
 // A "relay" = a route rule (action: route) whose outbound is a real outbound.
+// Since v1.7.0 rules live in their own table (Data().rules rows), not in the
+// base config; writes go through save('rules', ...) per row.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- legacy fork code, untyped API payloads
 const relays = computed((): any[] => {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- legacy fork code, untyped API payloads
-  const config: any = Data().config || {}
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- legacy fork code, untyped API payloads
-  const rules: any[] = config.route?.rules || []
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- legacy fork code, untyped API payloads
   const obs: any[] = Data().outbounds || []
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- legacy fork code, untyped API payloads
   const result: any[] = []
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- legacy fork code, untyped API payloads
-  rules.forEach((rule: any) => {
+  for (const row of Data().rules || []) {
+    const rule = row.rule
     if (rule && rule.action === 'route' && rule.outbound && rule.inbound) {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any -- legacy fork code, untyped API payloads
       const ob = obs.find((o: any) => o.tag === rule.outbound)
@@ -325,10 +323,12 @@ const relays = computed((): any[] => {
           type: ob.type,
           server: ob.server ?? '-',
           inbounds: Array.isArray(rule.inbound) ? rule.inbound : [rule.inbound],
+          ruleId: row.id,
+          ruleStamp: row.stamp,
         })
       }
     }
-  })
+  }
   return result
 })
 
@@ -342,15 +342,13 @@ const checkOutbound = async (tag: string) => {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- legacy fork code, untyped API payloads
 const delRelay = async (r: any, index: number) => {
   delLoading.value = true
-  // 1) Remove the route rule(s) routing to this landing, save config (restart).
-  const config = JSON.parse(JSON.stringify(Data().config || {}))
-  if (config.route?.rules) {
-    config.route.rules = config.route.rules.filter(
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- legacy fork code, untyped API payloads
-      (rule: any) => !(rule.action === 'route' && rule.outbound === r.outbound)
-    )
+  // 1) Remove the route rule(s) routing to this landing, one row at a time
+  // (hot-applied, no core restart since v1.7.0).
+  for (const row of Data().rules || []) {
+    if (row.rule?.action === 'route' && row.rule?.outbound === r.outbound) {
+      await Data().save('rules', 'del', { id: row.id, stamp: row.stamp })
+    }
   }
-  await Data().save('config', 'set', config)
   // 2) Delete the landing outbound.
   await Data().save('outbounds', 'del', r.outbound)
   delLoading.value = false
@@ -361,15 +359,12 @@ const clearAllRelays = async () => {
   clearLoading.value = true
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- legacy fork code, untyped API payloads
   const tags = relays.value.map((r: any) => r.outbound)
-  // 1) Drop all relay route rules in one config save.
-  const config = JSON.parse(JSON.stringify(Data().config || {}))
-  if (config.route?.rules) {
-    config.route.rules = config.route.rules.filter(
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- legacy fork code, untyped API payloads
-      (rule: any) => !(rule.action === 'route' && tags.includes(rule.outbound))
-    )
+  // 1) Drop all relay route rules, one row at a time.
+  for (const row of Data().rules || []) {
+    if (row.rule?.action === 'route' && row.rule?.outbound && tags.includes(row.rule.outbound)) {
+      await Data().save('rules', 'del', { id: row.id, stamp: row.stamp })
+    }
   }
-  await Data().save('config', 'set', config)
   // 2) Delete all the landing outbounds.
   for (const tag of tags) {
     await Data().save('outbounds', 'del', tag)
