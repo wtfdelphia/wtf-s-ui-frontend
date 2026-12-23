@@ -1,0 +1,15 @@
+{
+  "repo_kind": "frontend",
+  "base": "a4b8816",
+  "base_full": "a4b88165023003acd8f25c90d4cb395b7f996b50",
+  "up_ref": "up/main",
+  "up_sha": "6b336cff6bce29757d23d594b338ce511880e365",
+  "cloud_ref": "v1.7.0",
+  "cloud_sha": "7b03217f3704cf68f834335d28bf3884692295cb",
+  "patch3_target": "7b03217f3704cf68f834335d28bf3884692295cb",
+  "dev_custom_sha": "8725fc573ab5bb6ec8e3dec34d9c49fdb486b9d6",
+  "consumed_by_backend_submodule": true,
+  "generated_at": "2026-12-23T14:40:16.526383+08:00",
+  "verified": true,
+  "notes": "01 reproduces up/main tree, 02 reproduces v1.7.0 tree, 03 reproduces dev-custom tree (all verified via git apply --index + git diff --exit-code). 2026-12-23 refresh after merging upstream v1.7.0 pin 7b03217 (PR merge commit; Relay moved to rules object API). 01 unchanged (up/main still 6b336cf). cloud_ref is the target release tag name. Previous patch set preserved by tag dev-patch-20261223-v170."
+}
