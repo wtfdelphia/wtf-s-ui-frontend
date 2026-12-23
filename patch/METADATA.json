@@ -1,0 +1,15 @@
+{
+  "repo_kind": "frontend",
+  "base": "a4b8816",
+  "base_full": "a4b88165023003acd8f25c90d4cb395b7f996b50",
+  "up_ref": "up/main",
+  "up_sha": "6b336cff6bce29757d23d594b338ce511880e365",
+  "cloud_ref": "v1.6.12",
+  "cloud_sha": "5dd8081a08f1739f2fba9f52d7d285b7d020100e",
+  "patch3_target": "5dd8081a08f1739f2fba9f52d7d285b7d020100e",
+  "dev_custom_sha": "fdf4de64c4b58e7d80736c11d8d8d0ee20954a1c",
+  "consumed_by_backend_submodule": true,
+  "generated_at": "2026-12-23T11:21:44.832504+08:00",
+  "verified": true,
+  "notes": "01 reproduces up/main tree, 02 reproduces v1.6.12 tree, 03 reproduces dev-custom tree (all verified via git apply --index + git diff --exit-code). 2026-12-23 refresh after merging upstream v1.6.12 pin 5dd8081 (PR merge commit; update entry unified to official dialog, lint debt cleared). cloud_ref is now the target release tag name. Previous patch set preserved by tag dev-patch-20261223."
+}

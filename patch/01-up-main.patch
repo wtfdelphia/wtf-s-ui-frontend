@@ -1,0 +1,4198 @@
+diff --git a/src/components/TmsBanner.vue b/src/components/TmsBanner.vue
+new file mode 100644
+index 0000000..9f5204b
+--- /dev/null
++++ b/src/components/TmsBanner.vue
+@@ -0,0 +1,40 @@
++<template>
++  <v-alert
++    v-if="show"
++    class="tms-banner mb-2"
++    type="info"
++    variant="tonal"
++    density="compact"
++    closable
++    @click:close="dismiss"
++  >
++    {{ $t('tmsBanner.text') }}
++    <a :href="TMS_URL" target="_blank" rel="noopener noreferrer">{{ $t('tmsBanner.link') }}</a>
++  </v-alert>
++</template>
++
++<script lang="ts" setup>
++import { ref } from 'vue'
++
++const TMS_URL = 'https://3yuedaohang.com/tms-download.html?ref=sui'
++const KEY = 'tmsBannerDismissed'
++
++const readDismissed = (): boolean => {
++  try {
++    return localStorage.getItem(KEY) === '1'
++  } catch {
++    return false
++  }
++}
++
++const show = ref(!readDismissed())
++
++const dismiss = () => {
++  show.value = false
++  try {
++    localStorage.setItem(KEY, '1')
++  } catch {
++    // storage unavailable: hide for this session only
++  }
++}
++</script>
+diff --git a/src/layouts/default/AppBar.vue b/src/layouts/default/AppBar.vue
+index 0b95674..7df11e5 100644
+--- a/src/layouts/default/AppBar.vue
++++ b/src/layouts/default/AppBar.vue
+@@ -3,6 +3,26 @@
+     <v-icon v-if="isMobile" icon="mdi-menu" @click="$emit('toggleDrawer')" />
+     <span v-else style="width: 24px"></span>
+     <v-app-bar-title :text="$t(<string>route.name)" class="align-center text-center " />
++    <v-menu v-if="servers.length > 0 || currentServer">
++      <template v-slot:activator="{ props }">
++        <v-btn v-bind="props" variant="tonal" size="small" class="me-1"
++          :color="currentServer ? 'warning' : 'primary'"
++          prepend-icon="mdi-server-network">
++          {{ currentServerName || $t('server.local') }}
++        </v-btn>
++      </template>
++      <v-list density="compact" nav>
++        <v-list-item @click="selectServer('')" :active="currentServer === ''">
++          <template v-slot:prepend><v-icon icon="mdi-home"></v-icon></template>
++          <v-list-item-title>{{ $t('server.local') }}</v-list-item-title>
++        </v-list-item>
++        <v-divider></v-divider>
++        <v-list-item v-for="s in servers" :key="s.id" @click="selectServer(String(s.id))" :active="currentServer === String(s.id)">
++          <template v-slot:prepend><v-icon icon="mdi-server"></v-icon></template>
++          <v-list-item-title>{{ s.name }}</v-list-item-title>
++        </v-list-item>
++      </v-list>
++    </v-menu>
+     <v-menu>
+       <template v-slot:activator="{ props }">
+         <v-btn icon v-bind="props">
+@@ -23,18 +43,20 @@
+     <v-menu>
+       <template v-slot:activator="{ props }">
+         <v-btn icon v-bind="props">
+-          <v-icon>mdi-theme-light-dark</v-icon>
++          <v-icon>mdi-palette</v-icon>
+         </v-btn>
+       </template>
+-      <v-list>
++      <v-list density="compact">
+         <v-list-item
+-          v-for="th in themes"
+-          :key="th.value"
+-          @click="changeTheme(th.value)"
+-          :prepend-icon="th.icon"
+-          :active="isActiveTheme(th.value)"
++          v-for="sk in skins"
++          :key="sk.id"
++          @click="changeSkin(sk.id)"
++          :active="currentSkin === sk.id"
+         >
+-          <v-list-item-title>{{ $t(`theme.${th.value}`) }}</v-list-item-title>
++          <template v-slot:prepend>
++            <span class="skin-swatch" :style="{ backgroundImage: sk.swatch }"></span>
++          </template>
++          <v-list-item-title>{{ $t(`skin.${sk.id}`) }}</v-list-item-title>
+         </v-list-item>
+       </v-list>
+     </v-menu>
+@@ -45,10 +67,23 @@
+ import { useLocale, useTheme } from 'vuetify'
+ import { useRoute } from 'vue-router'
+ import { useI18n } from 'vue-i18n'
++import { computed, ref } from 'vue'
+ import { languages } from '@/locales'
++import Data from '@/store/modules/data'
++import { SKINS, savedSkin, applySkinAttr, type SkinId } from '@/plugins/skins'
+ 
+ defineProps(['isMobile'])
+ 
++const servers = computed((): any[] => Data().servers ?? [])
++const currentServer = computed((): string => Data().currentServer)
++const currentServerName = computed((): string => {
++  const id = Data().currentServer
++  if (!id) return ''
++  const s = (Data().servers || []).find((x: any) => String(x.id) === id)
++  return s?.name ?? id
++})
++const selectServer = (id: string) => Data().setCurrentServer(id)
++
+ const route = useRoute()
+ const { locale: i18nLocale } = useI18n()
+ const vuetifyLocale = useLocale()
+@@ -61,18 +96,26 @@ const changeLocale = (l: string) => {
+   window.location.reload()
+ }
+ const isActiveLocale = (l: string) => i18nLocale.value === l
+-const themes = [
+-  { value: 'light', icon: 'mdi-white-balance-sunny' },
+-  { value: 'dark', icon: 'mdi-moon-waning-crescent' },
+-  { value: 'system', icon: 'mdi-laptop' },
+-]
+-
+-const changeTheme = (th: string) => {
+-  theme.change(th)
+-  localStorage.setItem('theme', th)
+-}
+-const isActiveTheme = (th: string) => {
+-  const current = localStorage.getItem('theme') ?? 'system'
+-  return current == th
++// Gradient skins replace the old light/dark/system toggle: each skin carries
++// its own base theme, so picking one sets both the gradient and the contrast.
++const skins = SKINS
++const currentSkin = ref<SkinId>(savedSkin().id)
++const changeSkin = (id: SkinId) => {
++  const sk = SKINS.find((s) => s.id === id)!
++  theme.change(sk.base)
++  applySkinAttr(id)
++  localStorage.setItem('skin', id)
++  currentSkin.value = id
+ }
+ </script>
++
++<style scoped>
++.skin-swatch {
++  display: inline-block;
++  width: 22px;
++  height: 22px;
++  border-radius: 6px;
++  margin-inline-end: 10px;
++  border: 1px solid rgba(128, 128, 128, 0.45);
++}
++</style>
+diff --git a/src/layouts/default/Drawer.vue b/src/layouts/default/Drawer.vue
+index 87fc374..fcab446 100644
+--- a/src/layouts/default/Drawer.vue
++++ b/src/layouts/default/Drawer.vue
+@@ -32,6 +32,12 @@
+       </v-list-item>
+     </v-list>
+     <template v-slot:append>
++      <v-list-item prepend-icon="mdi-web" :title="$t('menu.site')"
++        href="https://3yuedaohang.com" target="_blank" rel="noopener noreferrer"></v-list-item>
++      <v-list-item prepend-icon="mdi-youtube" :title="$t('menu.youtube')"
++        href="https://www.youtube.com/@zhanzhang3yue" target="_blank" rel="noopener noreferrer"></v-list-item>
++      <v-list-item prepend-icon="mdi-server" :title="$t('menu.vps')"
++        href="https://3yuedaohang.com/cn2/banwagong" target="_blank" rel="noopener noreferrer"></v-list-item>
+       <v-list-item prepend-icon="mdi-logout" :title="$t('menu.logout')" @click="Logout"></v-list-item>
+     </template>
+   </v-navigation-drawer>
+@@ -51,6 +57,8 @@ const showDrawer = computed((): boolean => {
+ const menu = [
+   { title: 'pages.home', icon: 'mdi-home',  path: '/' },
+   { title: 'pages.inbounds', icon: 'mdi-cloud-download',  path: '/inbounds' },
++  { title: 'pages.relay', icon: 'mdi-transit-connection-variant',  path: '/relay' },
++  { title: 'pages.servers', icon: 'mdi-server-network',  path: '/servers' },
+   { title: 'pages.clients', icon: 'mdi-account-multiple',  path: '/clients' },
+   { title: 'pages.outbounds', icon: 'mdi-cloud-upload',  path: '/outbounds' },
+   { title: 'pages.endpoints', icon: 'mdi-cloud-tags',  path: '/endpoints' },
+diff --git a/src/layouts/default/View.vue b/src/layouts/default/View.vue
+index f17623b..6be9497 100644
+--- a/src/layouts/default/View.vue
++++ b/src/layouts/default/View.vue
+@@ -1,10 +1,12 @@
+ <template>
+   <v-main>
++    <tms-banner />
+     <router-view />
+   </v-main>
+ </template>
+ 
+ <script lang="ts" setup>
++import TmsBanner from '@/components/TmsBanner.vue'
+ </script>
+ 
+ <style>
+diff --git a/src/layouts/modals/ExportLinks.vue b/src/layouts/modals/ExportLinks.vue
+new file mode 100644
+index 0000000..1ffaff7
+--- /dev/null
++++ b/src/layouts/modals/ExportLinks.vue
+@@ -0,0 +1,180 @@
++<template>
++  <v-dialog transition="dialog-bottom-transition" width="760">
++    <v-card class="rounded-lg" id="export-links-modal" :loading="loading">
++      <v-card-title>
++        <v-row>
++          <v-col>{{ $t('exportLinks.title') }}</v-col>
++          <v-spacer></v-spacer>
++          <v-col cols="auto"><v-icon icon="mdi-close-box" @click="$emit('close')" /></v-col>
++        </v-row>
++      </v-card-title>
++      <v-divider></v-divider>
++      <v-tabs v-model="tab" density="compact" fixed-tabs align-tabs="center">
++        <v-tab value="sub">{{ $t('exportLinks.subTab') }}</v-tab>
++        <v-tab value="links">{{ $t('exportLinks.linksTab') }}</v-tab>
++      </v-tabs>
++      <v-card-text>
++        <v-window v-model="tab" style="margin-top: 6px;">
++          <!-- Subscription: one URL per client, add once, auto-updates -->
++          <v-window-item value="sub">
++            <p style="font-size: 0.85rem; opacity: 0.8; margin-bottom: 12px;">{{ $t('exportLinks.subDesc') }}</p>
++            <div v-if="subList.length === 0" style="text-align: center; opacity: 0.6; padding: 20px;">{{ $t('exportLinks.empty') }}</div>
++            <v-card v-for="s in subList" :key="s.name" variant="outlined" class="rounded-lg" style="margin-bottom: 14px; padding: 12px;">
++              <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 10px;">
++                <v-chip size="small" color="primary">{{ s.name }}</v-chip>
++                <v-text-field
++                  :model-value="s.uri"
++                  readonly
++                  density="compact"
++                  hide-details
++                  variant="outlined"
++                  append-inner-icon="mdi-content-copy"
++                  @click:append-inner="copy(s.uri)"
++                  style="font-size: 0.76rem;">
++                </v-text-field>
++              </div>
++              <div style="text-align: center;">
++                <QrcodeVue :value="s.uri" :size="180" :margin="1" @click="copy(s.uri)" style="border-radius: 10px; cursor: copy;" />
++              </div>
++            </v-card>
++          </v-window-item>
++
++          <!-- All links: paste into v2rayN bulk import -->
++          <v-window-item value="links">
++            <p style="font-size: 0.85rem; opacity: 0.8; margin-bottom: 10px;">{{ $t('exportLinks.desc') }}</p>
++            <v-btn-toggle
++              v-model="format"
++              mandatory
++              density="compact"
++              variant="outlined"
++              color="primary"
++              style="margin-bottom: 10px;">
++              <v-btn value="plain" size="small">{{ $t('exportLinks.plain') }}</v-btn>
++              <v-btn value="base64" size="small">{{ $t('exportLinks.base64') }}</v-btn>
++            </v-btn-toggle>
++            <p v-if="format === 'base64'" style="font-size: 0.8rem; opacity: 0.7; margin-bottom: 8px;">{{ $t('exportLinks.base64Hint') }}</p>
++            <v-textarea
++              :model-value="displayText"
++              :rows="10"
++              readonly
++              variant="outlined"
++              hide-details
++              :placeholder="$t('exportLinks.empty')"
++              style="font-family: monospace; font-size: 0.78rem;">
++            </v-textarea>
++            <div style="text-align: end; margin-top: 10px;">
++              <span style="font-size: 0.8rem; opacity: 0.7; margin-inline-end: 10px;">{{ count }}</span>
++              <v-btn color="primary" variant="tonal" :disabled="!text" @click="copy(displayText)">{{ $t('exportLinks.copy') }}</v-btn>
++            </div>
++          </v-window-item>
++        </v-window>
++      </v-card-text>
++      <v-card-actions>
++        <v-spacer></v-spacer>
++        <v-btn color="primary" variant="outlined" @click="$emit('close')">{{ $t('actions.close') }}</v-btn>
++      </v-card-actions>
++    </v-card>
++  </v-dialog>
++</template>
++
++<script lang="ts">
++import QrcodeVue from 'qrcode.vue'
++import Data from '@/store/modules/data'
++import HttpUtils from '@/plugins/httputil'
++import Clipboard from 'clipboard'
++import { i18n } from '@/locales'
++import { push } from 'notivue'
++
++export default {
++  props: ['visible'],
++  emits: ['close'],
++  data() {
++    return {
++      loading: false,
++      tab: 'sub',
++      text: '',
++      count: 0,
++      format: 'plain',
++      subList: <any[]>[],
++    }
++  },
++  watch: {
++    visible(v: boolean) {
++      if (v) this.load()
++    },
++  },
++  computed: {
++    displayText(): string {
++      if (this.format === 'base64' && this.text) {
++        try {
++          // UTF-8 safe base64 (links may carry non-ASCII remarks).
++          return btoa(unescape(encodeURIComponent(this.text)))
++        } catch {
++          return this.text
++        }
++      }
++      return this.text
++    },
++  },
++  methods: {
++    async load() {
++      this.loading = true
++      this.tab = 'sub'
++      this.format = 'plain'
++      this.text = ''
++      this.count = 0
++
++      // Subscription URLs: one per client (covers all its protocols, auto-updates).
++      const subBase = Data().subURI
++      this.subList = Data().clients.map((c: any) => ({ name: c.name, uri: subBase + c.name }))
++
++      // All share links: one request fetches full client rows (with links).
++      const ids = Data().clients.map((c: any) => c.id).filter((x: any) => x)
++      if (ids.length > 0) {
++        const msg = await HttpUtils.get('api/clients', { id: ids.join(',') })
++        if (msg.success && msg.obj?.clients) {
++          const uris: string[] = []
++          msg.obj.clients.forEach((c: any) => {
++            (c.links || []).forEach((l: any) => {
++              if (l.type !== 'sub' && l.uri) uris.push(l.uri)
++            })
++          })
++          this.text = uris.join('\n')
++          this.count = uris.length
++        }
++      }
++      this.loading = false
++    },
++    copy(txt: string) {
++      if (!txt) return
++      const hiddenButton = document.createElement('button')
++      hiddenButton.className = 'export-clipboard-btn'
++      document.body.appendChild(hiddenButton)
++
++      const clipboard = new Clipboard('.export-clipboard-btn', {
++        text: () => txt,
++        container: document.getElementById('export-links-modal') ?? undefined,
++      })
++
++      clipboard.on('success', () => {
++        clipboard.destroy()
++        push.success({
++          message: i18n.global.t('success') + ': ' + i18n.global.t('copyToClipboard'),
++          duration: 3000,
++        })
++      })
++      clipboard.on('error', () => {
++        clipboard.destroy()
++        push.error({
++          message: i18n.global.t('failed') + ': ' + i18n.global.t('copyToClipboard'),
++          duration: 3000,
++        })
++      })
++
++      hiddenButton.click()
++      document.body.removeChild(hiddenButton)
++    },
++  },
++  components: { QrcodeVue },
++}
++</script>
+diff --git a/src/layouts/modals/QrCode.vue b/src/layouts/modals/QrCode.vue
+index 674140a..5489913 100644
+--- a/src/layouts/modals/QrCode.vue
++++ b/src/layouts/modals/QrCode.vue
+@@ -22,8 +22,8 @@
+           fixed-tabs
+           align-tabs="center"
+         >
+-          <v-tab value="sub">{{ $t('setting.sub') }}</v-tab>
+           <v-tab value="link">{{ $t('client.links') }}</v-tab>
++          <v-tab value="sub">{{ $t('setting.sub') }}</v-tab>
+         </v-tabs>
+         <v-window v-model="tab" style="margin-top: 10px;">
+           <v-window-item value="sub">
+@@ -77,7 +77,7 @@ export default {
+   props: ['id', 'visible'],
+   data() {
+     return {
+-      tab: "sub",
++      tab: "link",
+       client: <any>{},
+       loading: false,
+     }
+@@ -140,7 +140,7 @@ export default {
+   watch: {
+     visible(v) {
+       if (v) {
+-        this.tab = "sub"
++        this.tab = "link"
+         this.load()
+       }
+     },
+diff --git a/src/layouts/modals/QuickTemplate.vue b/src/layouts/modals/QuickTemplate.vue
+new file mode 100644
+index 0000000..af42638
+--- /dev/null
++++ b/src/layouts/modals/QuickTemplate.vue
+@@ -0,0 +1,396 @@
++<template>
++  <v-dialog transition="dialog-bottom-transition" width="600">
++    <v-card class="rounded-lg" :loading="loading">
++      <v-card-title>{{ $t('quickTemplate.title') }}</v-card-title>
++      <v-divider></v-divider>
++      <v-card-text>
++        <v-container style="padding: 0;">
++          <v-row v-if="hasServers">
++            <v-col cols="12">
++              <v-select
++                hide-details
++                :label="$t('server.deployTo')"
++                :items="serverOptions"
++                v-model="deployTo">
++              </v-select>
++            </v-col>
++          </v-row>
++          <v-row>
++            <v-col cols="12">
++              <v-select
++                hide-details
++                :label="$t('quickTemplate.pick')"
++                :items="templates"
++                v-model="selected">
++              </v-select>
++            </v-col>
++          </v-row>
++          <v-row v-if="selectedTemplate">
++            <v-col cols="12">
++              <v-card variant="tonal" color="primary">
++                <v-card-text style="font-size: 0.85rem;">{{ selectedTemplate.desc }}</v-card-text>
++              </v-card>
++            </v-col>
++          </v-row>
++          <v-row>
++            <v-col cols="12" :sm="needsPort ? 6 : 12">
++              <v-text-field
++                :label="$t('client.name')"
++                v-model="form.clientName"
++                hide-details>
++              </v-text-field>
++            </v-col>
++            <v-col cols="12" sm="6" v-if="needsPort">
++              <v-text-field
++                :label="$t('in.port')"
++                type="number"
++                v-model.number="form.port"
++                hide-details>
++              </v-text-field>
++            </v-col>
++            <v-col cols="12" v-if="needsSni">
++              <v-combobox
++                :label="$t('quickTemplate.sni')"
++                :hint="$t('quickTemplate.sniHint')"
++                persistent-hint
++                :items="sniPresets"
++                v-model="form.sni">
++              </v-combobox>
++            </v-col>
++          </v-row>
++        </v-container>
++      </v-card-text>
++      <v-card-actions>
++        <v-spacer></v-spacer>
++        <v-btn color="primary" variant="outlined" @click="closeModal">
++          {{ $t('actions.close') }}
++        </v-btn>
++        <v-btn color="primary" variant="tonal" :loading="loading" @click="create">
++          {{ $t('quickTemplate.create') }}
++        </v-btn>
++      </v-card-actions>
++    </v-card>
++  </v-dialog>
++</template>
++
++<script lang="ts">
++import Data from '@/store/modules/data'
++import HttpUtils from '@/plugins/httputil'
++import RandomUtil from '@/plugins/randomUtil'
++import { createInbound } from '@/types/inbounds'
++import { randomConfigs } from '@/types/clients'
++import { i18n } from '@/locales'
++import { push } from 'notivue'
++
++export default {
++  props: ['visible'],
++  emits: ['close'],
++  data() {
++    return {
++      loading: false,
++      selected: 'all',
++      form: {
++        clientName: '',
++        port: 0,
++        sni: 'www.apple.com',
++      },
++      // Known reliable Reality handshake targets (TLS1.3 + HTTP/2, own infra).
++      sniPresets: ['www.apple.com', 'addons.mozilla.org', 'www.amazon.com', 'www.tesla.com', 'www.microsoft.com', 'www.bing.com'],
++    }
++  },
++  watch: {
++    visible(v: boolean) {
++      if (v) this.reset()
++    },
++  },
++  computed: {
++    // "Deploy to" — which server the created node lands on. Picking a remote
++    // switches the panel context to it (reusing the central-management proxy).
++    hasServers(): boolean {
++      return (Data().servers || []).length > 0
++    },
++    serverOptions(): any[] {
++      return [
++        { title: i18n.global.t('server.local'), value: '' },
++        ...(Data().servers || []).map((s: any) => ({ title: s.name, value: String(s.id) })),
++      ]
++    },
++    deployTo: {
++      get(): string { return Data().currentServer },
++      set(v: string) { Data().setCurrentServer(v ?? '') },
++    },
++    templates() {
++      const t = (k: string) => i18n.global.t('quickTemplate.' + k)
++      return [
++        { title: t('all'), value: 'all' },
++        { title: t('vlessReality'), value: 'vless-reality' },
++        { title: t('hysteria2'), value: 'hysteria2' },
++        { title: t('tuic'), value: 'tuic' },
++        { title: t('trojan'), value: 'trojan' },
++        { title: t('anytls'), value: 'anytls' },
++      ]
++    },
++    descKey(): string {
++      const map: any = {
++        'all': 'allDesc',
++        'vless-reality': 'vlessRealityDesc',
++        'shadowsocks': 'shadowsocksDesc',
++        'hysteria2': 'hysteria2Desc',
++        'tuic': 'tuicDesc',
++        'trojan': 'trojanDesc',
++        'vmess': 'vmessDesc',
++        'anytls': 'anytlsDesc',
++      }
++      return map[this.selected]
++    },
++    selectedTemplate(): any {
++      // {n} in allDesc = how many protocols "★ All" actually builds, derived
++      // from the template list (minus the "all" entry) so the copy never goes
++      // stale when protocols are added/removed. Ignored by descs without {n}.
++      return { desc: i18n.global.t('quickTemplate.' + this.descKey, { n: this.templates.length - 1 }) }
++    },
++    needsSni(): boolean {
++      // Everything except Shadowsocks needs a domain (Reality handshake target
++      // for VLESS, certificate name for the self-signed protocols).
++      return this.selected !== 'shadowsocks'
++    },
++    needsPort(): boolean {
++      // "All" auto-assigns a distinct port per protocol.
++      return this.selected !== 'all'
++    },
++  },
++  methods: {
++    reset() {
++      this.selected = 'all'
++      this.form = {
++        clientName: 'user-' + RandomUtil.randomLowerAndNum(6),
++        port: RandomUtil.randomIntRange(10000, 60000),
++        sni: 'www.apple.com',
++      }
++      this.loading = false
++    },
++    closeModal() {
++      this.$emit('close')
++    },
++    async create() {
++      // Resolve and lock the client name so every step uses the same value.
++      if (!this.form.clientName) this.form.clientName = 'user-' + RandomUtil.randomLowerAndNum(6)
++      const clientName = this.form.clientName.trim()
++      if (Data().clients.some((c: any) => c.name === clientName)) {
++        push.error({ message: i18n.global.t('quickTemplate.failName') })
++        return
++      }
++      const port = Number(this.form.port)
++      if (this.needsPort && (!Number.isInteger(port) || port < 1 || port > 65535)) {
++        push.error({ message: i18n.global.t('error.invalidData') + ': ' + i18n.global.t('in.port') })
++        return
++      }
++
++      this.loading = true
++      try {
++        let clientId: number | null = null
++        switch (this.selected) {
++          case 'all': clientId = await this.buildAll(clientName); break
++          case 'vless-reality': clientId = await this.buildVlessReality(port, clientName); break
++          case 'hysteria2': clientId = await this.buildSelfSigned(port, clientName, 'hysteria2', 'hysteria2', { hysteria2: { name: clientName, password: RandomUtil.randomSeq(10) } }); break
++          case 'tuic': clientId = await this.buildSelfSigned(port, clientName, 'tuic', 'tuic', { tuic: { name: clientName, uuid: RandomUtil.randomUUID(), password: RandomUtil.randomSeq(10) } }, ['h3']); break
++          case 'trojan': clientId = await this.buildSelfSigned(port, clientName, 'trojan', 'trojan', { trojan: { name: clientName, password: RandomUtil.randomSeq(10) } }); break
++          case 'anytls': clientId = await this.buildSelfSigned(port, clientName, 'anytls', 'anytls', { anytls: { name: clientName, password: RandomUtil.randomSeq(10) } }); break
++        }
++        if (clientId) {
++          push.success({ title: i18n.global.t('success'), message: i18n.global.t('quickTemplate.success') })
++          this.closeModal()
++        }
++      } catch (e: any) {
++        push.error({ message: i18n.global.t('error.invalidData') + ': ' + (e?.toString() ?? '') })
++      } finally {
++        this.loading = false
++      }
++    },
++
++    // ---- low-level helpers ----------------------------------------------
++    err(detail: string) {
++      push.error({ message: i18n.global.t('error.invalidData') + ': ' + detail })
++    },
++    tagExists(tag: string): boolean {
++      if (Data().inbounds.some((i: any) => i.tag === tag)) {
++        push.error({ message: i18n.global.t('quickTemplate.failName') })
++        return true
++      }
++      return false
++    },
++    sniOr(fallback: string): string {
++      return (this.form.sni || fallback).trim()
++    },
++    newClientId(clientName: string): number | null {
++      return Data().clients.find((c: any) => c.name === clientName)?.id ?? null
++    },
++    async genReality(): Promise<{ priv: string, pub: string } | null> {
++      const kp = await HttpUtils.get('api/keypairs', { k: 'reality' })
++      if (!kp.success) return null
++      let priv = '', pub = ''
++      kp.obj.forEach((line: string) => {
++        if (line.startsWith('PrivateKey')) priv = line.substring(12)
++        if (line.startsWith('PublicKey')) pub = line.substring(11)
++      })
++      return (priv && pub) ? { priv, pub } : null
++    },
++    async genSelfSigned(sni: string): Promise<{ cert: string[], key: string[] } | null> {
++      const msg = await HttpUtils.get('api/keypairs', { k: 'tls', o: sni || "''" })
++      if (!msg.success || !msg.obj || msg.obj.length === 0) return null
++      const key: string[] = [], cert: string[] = []
++      let inKey = false, inCert = false
++      msg.obj.forEach((line: string) => {
++        if (line === '-----BEGIN PRIVATE KEY-----') { inKey = true; inCert = false; key.push(line) }
++        else if (line === '-----END PRIVATE KEY-----') { inKey = false; key.push(line) }
++        else if (line === '-----BEGIN CERTIFICATE-----') { inCert = true; inKey = false; cert.push(line) }
++        else if (line === '-----END CERTIFICATE-----') { inCert = false; cert.push(line) }
++        else if (inKey) key.push(line)
++        else if (inCert) cert.push(line)
++      })
++      return (key.length && cert.length) ? { cert, key } : null
++    },
++    async saveTls(tlsObj: any): Promise<number | null> {
++      if (!await Data().save('tls', 'new', tlsObj)) return null
++      return Data().tlsConfigs.find((t: any) => t.name === tlsObj.name)?.id ?? null
++    },
++    async saveInbound(inbound: any, rollbackTlsId?: number): Promise<number | null> {
++      if (!await Data().save('inbounds', 'new', inbound)) {
++        if (rollbackTlsId) await Data().save('tls', 'del', rollbackTlsId)
++        return null
++      }
++      return Data().inbounds.find((i: any) => i.tag === inbound.tag)?.id ?? null
++    },
++    async saveClient(clientName: string, inboundIds: number[], config: any): Promise<number | null> {
++      const client = {
++        enable: true,
++        name: clientName,
++        config: config,
++        inbounds: inboundIds,
++        links: [],
++        volume: 0,
++        expiry: 0,
++        up: 0,
++        down: 0,
++        desc: '',
++        group: '',
++      }
++      if (!await Data().save('clients', 'new', client)) return null
++      return this.newClientId(clientName)
++    },
++
++    // ---- inbound-only builders (return the new inbound id) ---------------
++    async inboundReality(port: number, sni: string): Promise<number | null> {
++      const tag = 'vless-reality-' + port
++      if (this.tagExists(tag)) return null
++      const kp = await this.genReality()
++      if (!kp) { this.err('keypair'); return null }
++      // Use a single non-empty hex short_id. The pre-generated share link picks
++      // one short_id at random from the server list; an empty one (sid=) is
++      // mishandled by some clients, so pin a concrete value for reliability.
++      const sid = RandomUtil.randomShortId().find((s: string) => s.length >= 2) || 'a1b2c3d4'
++      const tlsObj = {
++        id: 0,
++        name: 'reality-' + port + '-' + RandomUtil.randomLowerAndNum(4),
++        server: {
++          enabled: true,
++          server_name: sni,
++          reality: {
++            enabled: true,
++            handshake: { server: sni, server_port: 443 },
++            private_key: kp.priv,
++            short_id: [sid],
++          },
++        },
++        client: {
++          reality: { enabled: true, public_key: kp.pub, short_id: sid },
++          utls: { enabled: true, fingerprint: 'chrome' },
++        },
++      }
++      const tlsId = await this.saveTls(tlsObj)
++      if (!tlsId) { this.err('TLS'); return null }
++      const inbound: any = createInbound('vless', { id: 0, tag, listen: '::', listen_port: port, tls_id: tlsId })
++      inbound.addrs = []
++      inbound.out_json = {}
++      return this.saveInbound(inbound, tlsId)
++    },
++    async inboundShadowsocks(port: number): Promise<number | null> {
++      const tag = 'shadowsocks-' + port
++      if (this.tagExists(tag)) return null
++      const inbound: any = createInbound('shadowsocks', { id: 0, tag, listen: '::', listen_port: port })
++      inbound.method = '2022-blake3-aes-256-gcm'
++      inbound.password = RandomUtil.randomShadowsocksPassword(32)
++      inbound.addrs = []
++      inbound.out_json = {}
++      return this.saveInbound(inbound)
++    },
++    async inboundSelfSigned(port: number, type: string, tagPrefix: string, sni: string, alpn?: string[]): Promise<number | null> {
++      const tag = tagPrefix + '-' + port
++      if (this.tagExists(tag)) return null
++      const ss = await this.genSelfSigned(sni)
++      if (!ss) { this.err('cert'); return null }
++      // TUIC/VMess need an ALPN on the TLS server or the handshake fails
++      // ("server did not select an ALPN protocol"). prepareTls copies the
++      // server alpn to the client side, so the share link carries it too.
++      const server: any = { enabled: true, server_name: sni, certificate: ss.cert, key: ss.key }
++      if (alpn && alpn.length) server.alpn = alpn
++      const tlsObj = {
++        id: 0,
++        name: tagPrefix + '-' + port + '-' + RandomUtil.randomLowerAndNum(4),
++        server,
++        client: { enabled: true, insecure: true, server_name: sni },
++      }
++      const tlsId = await this.saveTls(tlsObj)
++      if (!tlsId) { this.err('TLS'); return null }
++      const inbound: any = createInbound(type, { id: 0, tag, listen: '::', listen_port: port, tls_id: tlsId })
++      inbound.addrs = []
++      inbound.out_json = {}
++      return this.saveInbound(inbound, tlsId)
++    },
++
++    // ---- single-protocol templates --------------------------------------
++    async buildVlessReality(port: number, clientName: string): Promise<number | null> {
++      const id = await this.inboundReality(port, this.sniOr('www.apple.com'))
++      if (!id) return null
++      return this.saveClient(clientName, [id], { vless: { name: clientName, uuid: RandomUtil.randomUUID(), flow: 'xtls-rprx-vision' } })
++    },
++    async buildShadowsocks(port: number, clientName: string): Promise<number | null> {
++      const id = await this.inboundShadowsocks(port)
++      if (!id) return null
++      return this.saveClient(clientName, [id], { shadowsocks: { name: clientName, password: RandomUtil.randomShadowsocksPassword(32) } })
++    },
++    async buildSelfSigned(port: number, clientName: string, type: string, tagPrefix: string, config: any, alpn?: string[]): Promise<number | null> {
++      const id = await this.inboundSelfSigned(port, type, tagPrefix, this.sniOr('www.bing.com'), alpn)
++      if (!id) return null
++      return this.saveClient(clientName, [id], config)
++    },
++
++    // ---- all protocols, one shared client -------------------------------
++    async buildAll(clientName: string): Promise<number | null> {
++      const sni = this.sniOr('www.apple.com')
++      const used = new Set<number>(Data().inbounds.map((i: any) => i.listen_port))
++      const pickPort = (): number => {
++        let p = 0
++        do { p = RandomUtil.randomIntRange(10000, 60000) } while (used.has(p))
++        used.add(p)
++        return p
++      }
++
++      const ids: number[] = []
++      const collect = (id: number | null) => { if (id) ids.push(id) }
++
++      collect(await this.inboundReality(pickPort(), sni))
++      collect(await this.inboundSelfSigned(pickPort(), 'hysteria2', 'hysteria2', sni))
++      collect(await this.inboundSelfSigned(pickPort(), 'tuic', 'tuic', sni, ['h3']))
++      collect(await this.inboundSelfSigned(pickPort(), 'trojan', 'trojan', sni))
++      collect(await this.inboundSelfSigned(pickPort(), 'anytls', 'anytls', sni))
++
++      if (ids.length === 0) { this.err(i18n.global.t('objects.inbound')); return null }
++
++      // One client across every created inbound. randomConfigs carries a
++      // matching config for each protocol; unused keys are ignored.
++      return this.saveClient(clientName, ids, randomConfigs(clientName))
++    },
++  },
++}
++</script>
+diff --git a/src/layouts/modals/RelayWizard.vue b/src/layouts/modals/RelayWizard.vue
+new file mode 100644
+index 0000000..332798c
+--- /dev/null
++++ b/src/layouts/modals/RelayWizard.vue
+@@ -0,0 +1,363 @@
++<template>
++  <v-dialog transition="dialog-bottom-transition" width="640">
++    <v-card class="rounded-lg" :loading="loading">
++      <v-card-title>{{ $t('relay.title') }}</v-card-title>
++      <v-divider></v-divider>
++      <v-card-text>
++        <v-container style="padding: 0;">
++          <p style="font-size: 0.85rem; opacity: 0.8; margin-bottom: 12px;">{{ $t('relay.desc') }}</p>
++          <v-row>
++            <v-col cols="12">
++              <v-textarea
++                :label="$t('relay.link')"
++                :hint="$t('relay.linkHint')"
++                persistent-hint
++                v-model="form.link"
++                :rows="2"
++                auto-grow>
++              </v-textarea>
++            </v-col>
++            <v-col cols="12" sm="6">
++              <v-text-field
++                :label="$t('relay.name')"
++                v-model="form.name"
++                hide-details>
++              </v-text-field>
++            </v-col>
++            <v-col cols="12">
++              <v-radio-group v-model="form.mode" hide-details density="compact">
++                <v-radio value="new" :label="$t('relay.modeNew')"></v-radio>
++                <v-radio value="existing" :label="$t('relay.modeExisting')"></v-radio>
++              </v-radio-group>
++            </v-col>
++          </v-row>
++
++          <!-- 默认:新建一个专用入口,原来的节点一个都不动 -->
++          <v-row v-if="form.mode === 'new'">
++            <v-col cols="12" sm="6">
++              <v-select :label="$t('relay.entryProto')" :items="protoOptions" v-model="form.proto" hide-details></v-select>
++            </v-col>
++            <v-col cols="12" sm="6">
++              <v-text-field :label="$t('in.port')" type="number" v-model.number="form.port" hide-details></v-text-field>
++            </v-col>
++            <v-col cols="12">
++              <v-combobox :label="$t('quickTemplate.sni')" :items="sniPresets" v-model="form.sni" hide-details></v-combobox>
++            </v-col>
++            <v-col cols="12" sm="6">
++              <v-text-field :label="$t('relay.newUser')" :hint="$t('relay.newUserHint')" persistent-hint v-model="form.userName"></v-text-field>
++            </v-col>
++            <v-col cols="12" sm="6">
++              <v-select
++                :label="$t('relay.alsoUsers')"
++                :hint="$t('relay.alsoUsersHint')"
++                persistent-hint
++                :items="clientOptions"
++                v-model="form.users"
++                multiple
++                chips
++                closable-chips>
++              </v-select>
++            </v-col>
++            <v-col cols="12">
++              <v-alert type="info" density="compact" variant="tonal" style="font-size: 0.85rem;">{{ $t('relay.newNote') }}</v-alert>
++            </v-col>
++          </v-row>
++
++          <!-- 高级:拿已有节点当入口 —— 这个节点的所有用户都会改从落地出网 -->
++          <v-row v-else>
++            <v-col cols="12">
++              <v-select
++                :label="$t('relay.entry')"
++                :items="inboundOptions"
++                v-model="form.inbounds"
++                multiple
++                chips
++                hide-details>
++              </v-select>
++            </v-col>
++            <v-col cols="12" v-if="form.inbounds.length > 0">
++              <v-alert type="error" density="compact" variant="tonal" style="font-size: 0.85rem;">
++                <b>{{ $t('relay.existingWarnTitle') }}</b>
++                <div v-for="t in form.inbounds" :key="t">{{ $t('relay.existingWarnLine', { inbound: t, n: usersOn(t) }) }}</div>
++                <div class="mt-1">{{ $t('relay.existingWarnHint') }}</div>
++                <v-checkbox v-model="form.ack" :label="$t('relay.existingAck')" density="compact" hide-details class="mt-1"></v-checkbox>
++              </v-alert>
++            </v-col>
++            <v-col cols="12" v-if="takenSelected.length > 0">
++              <v-alert type="warning" density="compact" variant="tonal" style="font-size: 0.85rem;">
++                {{ $t('relay.entryTaken') }}
++                <div v-for="t in takenSelected" :key="t">{{ $t('relay.shadowedBy', { inbound: t, owner: owners[t] }) }}</div>
++              </v-alert>
++            </v-col>
++          </v-row>
++
++          <!-- 每一步都说一声在干嘛:最后测落地最长要等 15 秒,不说的话看着像卡死了 -->
++          <v-row v-if="loading && stage">
++            <v-col cols="12">
++              <v-alert type="info" density="compact" variant="tonal" style="font-size: 0.85rem;">
++                <v-progress-circular indeterminate size="14" width="2" class="me-2"></v-progress-circular>{{ stage }}
++              </v-alert>
++            </v-col>
++          </v-row>
++          <v-row v-if="result">
++            <v-col cols="12">
++              <v-alert :type="result.ok ? 'success' : 'warning'" density="compact" variant="tonal">
++                {{ result.text }}
++                <template v-if="result.links && result.links.length">
++                  <div class="mt-2" style="font-size: 0.8rem;">{{ $t('relay.newLinks') }}</div>
++                  <div v-for="l in result.links" :key="l" style="font-size: 0.75rem; word-break: break-all; font-family: monospace;" class="mt-1">{{ l }}</div>
++                  <v-btn size="small" variant="tonal" class="mt-2" prepend-icon="mdi-content-copy" @click="copyLinks">{{ $t('copyToClipboard') }}</v-btn>
++                </template>
++              </v-alert>
++            </v-col>
++          </v-row>
++        </v-container>
++      </v-card-text>
++      <v-card-actions>
++        <v-spacer></v-spacer>
++        <v-btn color="primary" variant="outlined" @click="closeModal">{{ $t('actions.close') }}</v-btn>
++        <v-btn color="primary" variant="tonal" :loading="loading" @click="createRelay">{{ $t('relay.create') }}</v-btn>
++      </v-card-actions>
++    </v-card>
++  </v-dialog>
++</template>
++
++<script lang="ts">
++import Data from '@/store/modules/data'
++import HttpUtils from '@/plugins/httputil'
++import RandomUtil from '@/plugins/randomUtil'
++import { i18n } from '@/locales'
++import { push } from 'notivue'
++import { inboundOwners } from '@/plugins/relayUtil'
++import { ENTRY_PREFIX, ENTRY_PROTOCOLS, createEntryInbound, createRelayClient, freePort, hasRelayRule, removeEntry, saveConfigChecked, uniqueClientName } from '@/plugins/relayEntry'
++
++const emptyForm = () => ({
++  link: '', name: '',
++  // 'new' = build a dedicated entry inbound (default, touches nothing existing);
++  // 'existing' = route existing node(s) — every user of them moves to the landing.
++  mode: 'new',
++  proto: 'vless-reality', port: 0, sni: 'www.apple.com', userName: '', users: <number[]>[],
++  inbounds: <string[]>[], ack: false,
++})
++
++export default {
++  props: ['visible'],
++  emits: ['close'],
++  data() {
++    return {
++      loading: false,
++      form: emptyForm(),
++      result: <any>null,
++      stage: '',
++      sniPresets: ['www.apple.com', 'addons.mozilla.org', 'www.amazon.com', 'www.tesla.com', 'www.microsoft.com', 'www.bing.com'],
++    }
++  },
++  watch: {
++    visible(v: boolean) {
++      if (v) this.reset()
++    },
++  },
++  computed: {
++    protoOptions(): any[] {
++      const names: any = { 'vless-reality': 'vlessReality', hysteria2: 'hysteria2', tuic: 'tuic', trojan: 'trojan', anytls: 'anytls' }
++      return ENTRY_PROTOCOLS.map((p) => ({ value: p, title: i18n.global.t('quickTemplate.' + names[p]) }))
++    },
++    clientOptions(): any[] {
++      return (Data().clients || []).map((c: any) => ({ value: c.id, title: c.name }))
++    },
++    // Inbounds that can act as a relay entry (those that carry user traffic).
++    inboundOptions(): any[] {
++      const owners: Record<string, string> = (this as any).owners
++      return (Data().inbounds || [])
++        // dedicated entries of other relays are not "existing nodes" — hide them
++        .filter((i: any) => i.tag && i.users && !i.tag.startsWith(ENTRY_PREFIX))
++        .map((i: any) => ({
++          value: i.tag,
++          title: owners[i.tag] ? i.tag + ' ' + i18n.global.t('relay.entryTakenBy', { owner: owners[i.tag] }) : i.tag,
++        }))
++    },
++    // inbound tag -> landing it already routes to. The new rule is appended
++    // last and sing-box is first-match, so picking one of these does nothing.
++    owners(): Record<string, string> {
++      return inboundOwners(Data().config?.route?.rules || [])
++    },
++    takenSelected(): string[] {
++      return this.form.inbounds.filter((t: string) => t in this.owners)
++    },
++  },
++  methods: {
++    reset() {
++      this.form = emptyForm()
++      this.form.port = freePort()
++      this.form.userName = 'relay-' + RandomUtil.randomLowerAndNum(4)
++      this.result = null
++      this.loading = false
++    },
++    closeModal() {
++      this.$emit('close')
++    },
++    usersOn(tag: string): number {
++      const ib = (Data().inbounds || []).find((i: any) => i.tag === tag)
++      if (!ib) return 0
++      return (Data().clients || []).filter((c: any) => Array.isArray(c.inbounds) && c.inbounds.includes(ib.id)).length
++    },
++    copyLinks() {
++      navigator.clipboard?.writeText((this.result?.links || []).join('\n'))
++      push.success({ message: i18n.global.t('success') })
++    },
++    // Parse a SOCKS5 landing into a sing-box socks outbound, or return null.
++    // Accepts: socks5://[user:pass@]host:port  and  IP:PORT[:USER:PASS]
++    parseSocks(raw: string): any | null {
++      const uri = raw.match(/^socks5?:\/\/(?:([^:@/]+):([^@/]+)@)?\[?([^\]:/]+)\]?:(\d{1,5})\/?.*$/i)
++      if (uri) {
++        const ob: any = { type: 'socks', server: uri[3], server_port: parseInt(uri[4]), version: '5' }
++        if (uri[1]) { ob.username = decodeURIComponent(uri[1]); ob.password = decodeURIComponent(uri[2]) }
++        return ob
++      }
++      const parts = raw.split(':')
++      if ((parts.length === 2 || parts.length === 4) && /^(\d{1,3}\.){3}\d{1,3}$/.test(parts[0])) {
++        const port = parseInt(parts[1])
++        if (!Number.isInteger(port) || port < 1 || port > 65535) return null
++        const ob: any = { type: 'socks', server: parts[0], server_port: port, version: '5' }
++        if (parts.length === 4) { ob.username = parts[2]; ob.password = parts[3] }
++        return ob
++      }
++      return null
++    },
++    async createRelay() {
++      const t = (k: string) => i18n.global.t(k)
++      const link = (this.form.link || '').trim()
++      if (!link) {
++        push.error({ message: t('error.invalidData') + ': ' + t('relay.link') })
++        return
++      }
++      const isNew = this.form.mode === 'new'
++      if (isNew) {
++        const port = Number(this.form.port)
++        if (!Number.isInteger(port) || port < 1 || port > 65535) {
++          push.error({ message: t('error.invalidData') + ': ' + t('in.port') })
++          return
++        }
++        if ((Data().inbounds || []).some((i: any) => Number(i.listen_port) === port)) {
++          push.error({ message: t('relay.portUsed') })
++          return
++        }
++        if (!(this.form.userName || '').trim() && this.form.users.length === 0) {
++          push.error({ message: t('relay.needUser') })
++          return
++        }
++      } else {
++        if (this.form.inbounds.length === 0) {
++          push.error({ message: t('error.invalidData') + ': ' + t('relay.entry') })
++          return
++        }
++        if (!this.form.ack) {
++          push.error({ message: t('relay.existingNeedAck') })
++          return
++        }
++      }
++      this.loading = true
++      this.result = null
++      try {
++        this.stage = t('relay.stageLanding')
++        // 1) Build the landing outbound. SOCKS5 (raw IP:PORT[:USER:PASS] or
++        // socks5:// URI) is handled here; everything else goes through the
++        // backend share-link converter.
++        let outbound: any = this.parseSocks(link)
++        if (!outbound) {
++          const conv = await HttpUtils.post('api/linkConvert', { link })
++          if (!conv.success || !conv.obj || !conv.obj.type) {
++            push.error({ message: t('relay.convertFail') })
++            return
++          }
++          outbound = conv.obj
++        }
++
++        // 2) Pick a unique tag for the landing outbound.
++        const base = (this.form.name || '').trim() || outbound.tag || ('relay-' + RandomUtil.randomLowerAndNum(6))
++        const used = new Set<string>([
++          ...(Data().outbounds || []).map((o: any) => o.tag),
++          ...(Data().endpoints || []).map((e: any) => e.tag),
++          ...(Data().inbounds || []).map((i: any) => i.tag),
++        ])
++        let tag = base
++        let n = 1
++        while (used.has(tag)) tag = base + '-' + (n++)
++        outbound.tag = tag
++        delete outbound.id
++
++        // 3) Save the outbound.
++        if (!await Data().save('outbounds', 'new', outbound)) {
++          this.result = { ok: false, text: t('relay.outboundFail'), links: [] }
++          return
++        }
++
++        this.stage = t(isNew ? 'relay.stageEntry' : 'relay.stageRoute')
++        // 4) Entry: a brand-new inbound (+ its own user), or the picked nodes.
++        let entries: string[] = this.form.inbounds
++        let clientId: number | null = null
++        if (isNew) {
++          try {
++            const entryTag = await createEntryInbound(this.form.proto, Number(this.form.port), (this.form.sni || 'www.apple.com').trim(), tag, this.form.users)
++            entries = [entryTag]
++            const uname = (this.form.userName || '').trim()
++            if (uname) clientId = await createRelayClient(uniqueClientName(uname), entryTag, tag)
++          } catch (e: any) {
++            // Don't leave a dangling landing outbound behind.
++            await Data().save('outbounds', 'del', tag)
++            push.error({ message: t('relay.entryFail') + ': ' + (e?.message ?? '') })
++            return
++          }
++        }
++
++        // 5) Route rule: entry inbound(s) -> this landing outbound. Save the full
++        // config (restarts the core: loads the outbound + route).
++        const config = JSON.parse(JSON.stringify(Data().config || {}))
++        if (!config.route) config.route = {}
++        if (!Array.isArray(config.route.rules)) config.route.rules = []
++        config.route.rules.push({ inbound: [...entries], action: 'route', outbound: tag })
++        this.stage = t('relay.stageRoute')
++        const saved = await saveConfigChecked(config, (cfg) => hasRelayRule(cfg, entries, tag))
++        if (saved === 'unknown') {
++          // 读不回面板配置,不知道存没存上:不撤(撤错了会留下指向不存在出站的路由)
++          // 挂在已有节点上(isNew=false)时没建 relay-in- 入口,别让用户去删它
++          this.result = { ok: false, text: t(isNew ? 'relay.routeUnknown' : 'relay.routeUnknownExisting'), links: [] }
++          return
++        }
++        if (saved === 'not-saved') {
++          // 撤回这次建的东西:留下的专用入口没有路由,会悄悄走直连 —— 用户拿到的链接出口是本机 IP,不是落地
++          if (isNew) for (const e of entries) await removeEntry(e, tag)
++          await Data().save('outbounds', 'del', tag)
++          this.result = { ok: false, text: t('relay.routeFail'), links: [] }
++          return
++        }
++
++        // 6) Links of the relay's own user — what the end user imports.
++        let links: string[] = []
++        if (clientId) {
++          const c: any = await Data().loadClients(clientId)
++          links = (c?.links || []).filter((l: any) => l.type === 'local').map((l: any) => l.uri)
++        }
++
++        this.stage = t('relay.stageTest')
++        // 7) Test the landing connectivity.
++        const test = await HttpUtils.get('api/checkOutbound', { tag })
++        if (test.success && test.obj?.OK) {
++          this.result = { ok: true, text: t('relay.testOk') + ': ' + test.obj.Delay + t('date.ms'), links }
++          push.success({ title: t('success'), message: t('relay.success') })
++        } else {
++          this.result = { ok: false, text: t('relay.testFail') + ': ' + (test.obj?.Error || ''), links }
++          push.success({ title: t('success'), message: t('relay.successButTest') })
++        }
++        this.form.link = ''
++        this.form.port = freePort()
++      } catch (e: any) {
++        push.error({ message: t('error.invalidData') + ': ' + (e?.toString() ?? '') })
++      } finally {
++        this.loading = false
++        this.stage = ''
++      }
++    },
++  },
++}
++</script>
+diff --git a/src/layouts/modals/ServerEdit.vue b/src/layouts/modals/ServerEdit.vue
+new file mode 100644
+index 0000000..ba3974b
+--- /dev/null
++++ b/src/layouts/modals/ServerEdit.vue
+@@ -0,0 +1,112 @@
++<template>
++  <v-dialog transition="dialog-bottom-transition" width="560">
++    <v-card class="rounded-lg" :loading="loading">
++      <v-card-title>{{ $t('actions.' + (form.id ? 'edit' : 'add')) + ' ' + $t('objects.server') }}</v-card-title>
++      <v-divider></v-divider>
++      <v-card-text>
++        <v-container style="padding: 0;">
++          <v-row>
++            <v-col cols="12">
++              <v-text-field
++                :label="$t('server.name')"
++                v-model="form.name"
++                hide-details>
++              </v-text-field>
++            </v-col>
++            <v-col cols="12">
++              <v-text-field
++                :label="$t('server.url')"
++                :hint="$t('server.urlHint')"
++                persistent-hint
++                v-model="form.url"
++                placeholder="http://1.2.3.4:2095/path/">
++              </v-text-field>
++            </v-col>
++            <v-col cols="12">
++              <v-text-field
++                :label="$t('server.token')"
++                :hint="$t('server.tokenHint')"
++                persistent-hint
++                :type="showPass ? 'text' : 'password'"
++                :append-inner-icon="showPass ? 'mdi-eye-off' : 'mdi-eye'"
++                @click:append-inner="showPass = !showPass"
++                v-model="form.token">
++              </v-text-field>
++            </v-col>
++            <v-col cols="12">
++              <v-text-field
++                :label="$t('server.remark')"
++                v-model="form.remark"
++                hide-details>
++              </v-text-field>
++            </v-col>
++          </v-row>
++        </v-container>
++      </v-card-text>
++      <v-card-actions>
++        <v-spacer></v-spacer>
++        <v-btn color="primary" variant="outlined" @click="closeModal">{{ $t('actions.close') }}</v-btn>
++        <v-btn color="primary" variant="tonal" :loading="loading" @click="save">{{ $t('actions.save') }}</v-btn>
++      </v-card-actions>
++    </v-card>
++  </v-dialog>
++</template>
++
++<script lang="ts">
++import Data from '@/store/modules/data'
++import { i18n } from '@/locales'
++import { push } from 'notivue'
++
++export default {
++  props: ['visible', 'server'],
++  emits: ['close'],
++  data() {
++    return {
++      loading: false,
++      showPass: false,
++      form: { id: 0, name: '', url: '', token: '', remark: '' },
++    }
++  },
++  watch: {
++    visible(v: boolean) {
++      if (v) {
++        const s = this.$props.server
++        this.form = s
++          ? { id: s.id, name: s.name, url: s.url, token: s.token ?? '', remark: s.remark }
++          : { id: 0, name: '', url: '', token: '', remark: '' }
++        this.showPass = false
++        this.loading = false
++      }
++    },
++  },
++  methods: {
++    closeModal() {
++      this.$emit('close')
++    },
++    normalizeUrl(u: string): string {
++      u = (u || '').trim()
++      if (u && !/^https?:\/\//i.test(u)) u = 'http://' + u
++      return u
++    },
++    async save() {
++      const name = (this.form.name || '').trim()
++      const url = this.normalizeUrl(this.form.url)
++      if (!name || !url) {
++        push.error({ message: i18n.global.t('error.invalidData') + ': ' + i18n.global.t('server.url') })
++        return
++      }
++      this.loading = true
++      const payload: any = {
++        name,
++        url,
++        token: (this.form.token || '').trim(),
++        remark: (this.form.remark || '').trim(),
++      }
++      if (this.form.id) payload.id = this.form.id
++      const success = await Data().save('servers', this.form.id ? 'edit' : 'new', payload)
++      this.loading = false
++      if (success) this.closeModal()
++    },
++  },
++}
++</script>
+diff --git a/src/locales/en.ts b/src/locales/en.ts
+index bdd8945..56af666 100644
+--- a/src/locales/en.ts
++++ b/src/locales/en.ts
+@@ -26,6 +26,107 @@ export default {
+   count: "Count",
+   template: "Template",
+   editor: "Editor",
++  tmsBanner: {
++    text: "Try the TMS client: common tasks (one-click setup, create protocols, create relays, change ports, uninstall, latency test) are all in the client and easier to do.",
++    link: "Download TMS client",
++  },
++  quickTemplate: {
++    btn: "Quick Add",
++    title: "One-Click Templates",
++    pick: "Template",
++    sni: "Camouflage Domain (SNI)",
++    sniHint: "Domain used for camouflage (Reality handshake target or self-signed certificate name)",
++    create: "Create",
++    clearAll: "Delete All",
++    clearAllConfirm: "Delete ALL inbounds (and their dedicated clients)? This cannot be undone.",
++    all: "★ All Protocols",
++    allDesc: "Create all {n} protocols at once, sharing a single client (one identity, every protocol). Ports are auto-assigned. Pops a QR with every link.",
++    vlessReality: "VLESS + Reality (Vision)",
++    vlessRealityDesc: "Recommended. No certificate needed — borrows a real site's TLS via Reality. Creates the inbound, Reality keys and the first client in one click.",
++    shadowsocks: "Shadowsocks 2022",
++    shadowsocksDesc: "Shadowsocks 2022 (blake3-aes-256-gcm). No certificate, simple and reliable.",
++    hysteria2: "Hysteria2 (self-signed TLS)",
++    hysteria2Desc: "Hysteria2 over QUIC with an auto self-signed certificate — great on lossy/high-latency links. Clients trust the self-signed certificate automatically (insecure).",
++    tuic: "TUIC (self-signed TLS)",
++    tuicDesc: "TUIC v5 over QUIC with an auto self-signed certificate. Fast on mobile / lossy links. Client trusts the cert automatically (insecure).",
++    trojan: "Trojan (self-signed TLS)",
++    trojanDesc: "Trojan over TLS with an auto self-signed certificate. Widely supported. Client trusts the cert automatically (insecure).",
++    vmess: "VMess (self-signed TLS)",
++    vmessDesc: "VMess over TLS with an auto self-signed certificate. Maximum client compatibility. Client trusts the cert automatically (insecure).",
++    anytls: "AnyTLS (self-signed TLS)",
++    anytlsDesc: "AnyTLS with an auto self-signed certificate. Newer protocol — needs a recent client. Client trusts the cert automatically (insecure).",
++    success: "Template created successfully",
++    failName: "An inbound tag or client name already exists, please try again",
++  },
++  relay: {
++    btn: "Add Relay",
++    title: "Add Relay (Transit)",
++    desc: "Add a relay that exits through a landing node. Paste the landing's share link; by default a dedicated entry is created and existing nodes are untouched.",
++    link: "Landing node share link",
++    linkHint: "vless:// vmess:// trojan:// ss:// hysteria2:// tuic:// ... or SOCKS5  IP:PORT:USER:PASS",
++    name: "Relay name (optional)",
++    entry: "Entry inbound(s)",
++    entryHint: "Only the selected inbounds relay through this landing — all of their users will exit via the landing.",
++    create: "Create Relay",
++    convertFail: "Could not parse the share link",
++    success: "Relay created",
++    successButTest: "Relay created, but the landing test did not pass — check the link or re-test on the Outbounds page",
++    testOk: "Landing OK",
++    testFail: "Landing test failed",
++    empty: "No relays yet. Click \"Add Relay\" to create one.",
++    delConfirm: "Delete this relay (its route rule and the landing outbound)?",
++    clearAllConfirm: "Delete ALL relays (route rules + landing outbounds)? This cannot be undone.",
++    entryTaken: "Already relayed by another relay — sing-box uses the FIRST matching rule, so this new relay would NOT take effect for:",
++    entryTakenBy: "(already → {owner})",
++    shadowedBy: "{inbound} → still exits via {owner}",
++    shadowedAll: "Not in effect: every entry inbound is already taken by an earlier relay. Pick a different inbound (one landing per inbound).",
++    shadowedSome: "Partly in effect: some entry inbounds are already taken by an earlier relay:",
++    modeNew: "Create a dedicated entry (recommended) — existing nodes are untouched",
++    modeExisting: "Use an existing node as the entry (advanced) — ALL its users exit via the landing",
++    entryProto: "Entry protocol",
++    newUser: "Create a user for this relay",
++    newUserHint: "Its link is shown when done; leave empty to only grant the existing users on the right",
++    alsoUsers: "Also grant to existing users (optional)",
++    alsoUsersHint: "They get one extra link through the landing; their old links are unchanged",
++    newNote: "A new inbound (new port, new link) is created just for this landing. Existing nodes and links stay as they are and keep exiting directly.",
++    existingWarnTitle: "Warning: the selected node(s) will exit entirely via the landing, no longer this server's IP",
++    existingWarnLine: "\"{inbound}\" — all {n} user(s) on it are affected",
++    existingWarnHint: "To keep the old node as-is and add one extra landing link, choose \"Create a dedicated entry\" above.",
++    existingAck: "I understand: all users of these nodes will exit via the landing",
++    existingNeedAck: "Please confirm first: all users of the selected nodes will exit via the landing",
++    newLinks: "Links of this relay (for users to import):",
++    portUsed: "This port is already used by another inbound",
++    needUser: "Enter a new user name, or pick at least one existing user",
++    entryFail: "Failed to create the relay entry; the landing outbound was rolled back",
++    sharedEntry: "\"{inbound}\" is a regular node — all {n} of its users now exit via {out}",
++    stageLanding: "Adding the landing outbound…",
++    stageEntry: "Creating the dedicated entry and user…",
++    stageRoute: "Writing the route and restarting the core…",
++    stageTest: "Testing the landing (up to 15 s)…",
++    outboundFail: "The landing outbound was not saved; nothing changed. See the error at the bottom right.",
++    routeFail: "The route was not saved; everything created in this attempt was rolled back. See the error at the bottom right and retry.",
++    delUnknown: "Lost contact with the panel while removing the route; nothing else was deleted. Refresh the page and try again.",
++    delNotSaved: "Removing the route was not saved, so the landing outbound and its entry were not deleted. Refresh the page and try again (check the error at the bottom right, if any).",
++    outboundKept: "Relay removed; the landing outbound {out} was kept because it is still used by: {where}. Remove those references first, then delete it on the Outbounds page.",
++    outboundCheckFail: "Relay removed; the landing outbound {out} was kept because the panel could not check whether anything else still uses it. Refresh the page and delete it on the Outbounds page if it is unused.",
++    outboundDelFail: "The landing outbound {out} could not be deleted. Delete it manually on the Outbounds page.",
++    routeUnknown: "Lost contact with the panel while saving the route, so it is unknown whether it was saved. Nothing was rolled back. Refresh the Relay page: if the relay is listed it was created; if not, delete the new landing outbound and its relay-in- inbound.",
++    routeUnknownExisting: "Lost contact with the panel while saving the route, so it is unknown whether it was saved. Nothing was rolled back. Refresh the Relay page: if the relay is listed it was created; if not, delete the new landing outbound (your existing node was not changed).",
++    exitVia: "Exit → {out}",
++  },
++  exportLinks: {
++    btn: "Export",
++    title: "Export Links",
++    desc: "All client share links, one per line. In v2rayN: Servers → Import bulk URL from clipboard (Ctrl+V).",
++    copy: "Copy All",
++    empty: "No links to export",
++    plain: "Plain",
++    base64: "Base64",
++    base64Hint: "Base64 (subscription content format) — for tools that import a single encoded blob.",
++    subTab: "Subscription",
++    linksTab: "All Links",
++    subDesc: "Add one subscription URL to your client (v2rayN / Shadowrocket) — it pulls every protocol of that client and auto-updates.",
++  },
+   error: {
+     dplData: "Duplicate Data",
+     core: "Sing-Box Error",
+@@ -36,10 +137,21 @@ export default {
+     dark: "Dark",
+     system: "System",
+   },
++  skin: {
++    title: "Appearance",
++    aurora: "Aurora",
++    mesh: "Mesh",
++    deepsea: "Deep Sea",
++    sunrise: "Sunrise",
++    cyber: "Cyber Neon",
++    mint: "Mint",
++  },
+   pages: {
+     login: "Login",
+     home: "Home",
+     inbounds: "Inbounds",
++    relay: "Relay",
++    servers: "Servers",
+     outbounds: "Outbounds",
+     services: "Services",
+     endpoints: "Endpoints",
+@@ -115,6 +227,32 @@ export default {
+     headers: "Headers",
+     key: "Key",
+     value: "Value",
++    server: "Server",
++  },
++  server: {
++    add: "Add Server",
++    name: "Name",
++    url: "Panel URL",
++    urlHint: "Full panel address, e.g. http://1.2.3.4:2095/path/",
++    username: "Username",
++    password: "Password",
++    token: "API Token",
++    tokenHint: "Remote APIv2 token for central management — create one on that server (it must run this s-ui fork).",
++    local: "Local",
++    deployTo: "Deploy to",
++    manage: "Manage",
++    managing: "Now managing",
++    test: "Test",
++    testing: "Testing…",
++    online: "Online",
++    offline: "Offline",
++    wipeNodes: "Also delete all nodes on this server (irreversible)",
++    remark: "Remark",
++    open: "Open",
++    openAll: "Open All",
++    copyPw: "Copy password",
++    pwCopied: "Panel opened — password copied, paste it to log in",
++    empty: "No servers yet. Add your other panels here to open them in one click.",
+   },
+   actions: {
+     action: "Action",
+@@ -136,6 +274,13 @@ export default {
+     disable: "Disable",
+     close: "Close",
+     restartApp: "Restart App",
++    updatePanel: "Update to",
++    updateConfirm: "This downloads the latest release and restarts the panel (about 1-2 minutes). Subscriptions and nodes keep working. Continue?",
++    updating: "Updating…",
++    updateWaiting: "Updating to {v}: the panel downloads the new version and restarts itself (about 1-2 min). This page refreshes automatically when done.",
++    updateDone: "Updated to {v}, reloading…",
++    updateSlow: "The panel hasn't come back on the new version after 5 minutes. Refresh the page; if it still fails, SSH in and run s-ui → update to see where it stops.",
++    updateStarted: "Update started. The panel will restart itself — refresh this page in a minute or two.",
+     restartSb: "Restart Singbox",
+   },
+   login: {
+@@ -147,6 +292,9 @@ export default {
+   },
+   menu: {
+     logout: "Logout",
++    site: "Blog",
++    youtube: "YouTube",
++    vps: "VPS picks",
+   },
+   admin: {
+     changeCred: "Change credentials",
+@@ -407,6 +555,9 @@ export default {
+     port: "Server Port",
+     addUrlTest: "Add URLTest",
+     delay: "Delay",
++    inUse: "{tag} was not deleted: it is still used by {where}. Deleting it would leave those pointing at nothing, which can stop the core from starting. Remove those references first, then delete it.",
++    epInUse: "Endpoint {tag} was not deleted: it is still used by {where}. Deleting it would leave those pointing at an endpoint that no longer exists, which can stop the core from starting. Remove those references first, then delete it.",
++    checkFail: "{tag} was not deleted: the panel could not check whether anything still uses it. Refresh the page and try again.",
+   },
+   rule: {
+     add: "Add Rule",
+diff --git a/src/locales/fa.ts b/src/locales/fa.ts
+index dc0a470..123191c 100644
+--- a/src/locales/fa.ts
++++ b/src/locales/fa.ts
+@@ -26,6 +26,107 @@ export default {
+   count: "تعداد",
+   template: "الگو",
+   editor: "ویرایشگر",
++  tmsBanner: {
++    text: "کلاینت TMS را امتحان کنید: کارهای رایج (راه‌اندازی با یک کلیک، ساخت پروتکل، ساخت رله، تغییر پورت، حذف نصب، تست تأخیر) همه در کلاینت هستند و انجامشان ساده‌تر است.",
++    link: "دانلود کلاینت TMS",
++  },
++  quickTemplate: {
++    btn: "افزودن سریع",
++    title: "الگوهای یک‌کلیکی",
++    pick: "الگو",
++    sni: "دامنه استتار (SNI)",
++    sniHint: "دامنه‌ای که برای استتار استفاده می‌شود (مقصد دست‌تکانی Reality یا نام گواهی خودامضا)",
++    create: "ایجاد",
++    clearAll: "حذف همه",
++    clearAllConfirm: "همه ورودی‌ها (و کاربران اختصاصی آن‌ها) حذف شوند؟ این کار برگشت‌پذیر نیست.",
++    all: "★ همه پروتکل‌ها",
++    allDesc: "هر {n} پروتکل را یک‌جا می‌سازد و همه از یک کاربر مشترک استفاده می‌کنند (یک هویت، همه پروتکل‌ها). پورت‌ها خودکار تعیین می‌شوند. در پایان یک QR با همه لینک‌ها نمایش داده می‌شود.",
++    vlessReality: "VLESS + Reality (Vision)",
++    vlessRealityDesc: "پیشنهادی. بدون نیاز به گواهی — با Reality از TLS یک سایت واقعی استفاده می‌کند. ورودی، کلیدهای Reality و اولین کاربر را با یک کلیک می‌سازد.",
++    shadowsocks: "Shadowsocks 2022",
++    shadowsocksDesc: "Shadowsocks 2022 (blake3-aes-256-gcm). بدون گواهی، ساده و مطمئن.",
++    hysteria2: "Hysteria2 (TLS خودامضا)",
++    hysteria2Desc: "Hysteria2 روی QUIC با گواهی خودامضای خودکار — برای لینک‌های پرافت یا با تأخیر بالا عالی است. کلاینت‌ها گواهی خودامضا را خودکار می‌پذیرند (insecure).",
++    tuic: "TUIC (TLS خودامضا)",
++    tuicDesc: "TUIC v5 روی QUIC با گواهی خودامضای خودکار. روی موبایل و لینک‌های پرافت سریع است. کلاینت گواهی را خودکار می‌پذیرد (insecure).",
++    trojan: "Trojan (TLS خودامضا)",
++    trojanDesc: "Trojan روی TLS با گواهی خودامضای خودکار. پشتیبانی گسترده. کلاینت گواهی را خودکار می‌پذیرد (insecure).",
++    vmess: "VMess (TLS خودامضا)",
++    vmessDesc: "VMess روی TLS با گواهی خودامضای خودکار. بیشترین سازگاری با کلاینت‌ها. کلاینت گواهی را خودکار می‌پذیرد (insecure).",
++    anytls: "AnyTLS (TLS خودامضا)",
++    anytlsDesc: "AnyTLS با گواهی خودامضای خودکار. پروتکل جدیدتر — به کلاینت به‌روز نیاز دارد. کلاینت گواهی را خودکار می‌پذیرد (insecure).",
++    success: "الگو با موفقیت ایجاد شد",
++    failName: "برچسب ورودی یا نام کاربر از قبل وجود دارد، لطفاً دوباره تلاش کنید",
++  },
++  relay: {
++    btn: "افزودن رله",
++    title: "افزودن رله (سرور واسط)",
++    desc: "رله‌ای اضافه کنید که از طریق یک نود مقصد (لندینگ) خارج می‌شود. لینک اشتراک نود مقصد را بچسبانید؛ به‌طور پیش‌فرض یک ورودی اختصاصی ساخته می‌شود و نودهای فعلی دست نمی‌خورند.",
++    link: "لینک اشتراک نود مقصد",
++    linkHint: "vless:// vmess:// trojan:// ss:// hysteria2:// tuic:// ... یا SOCKS5  IP:PORT:USER:PASS",
++    name: "نام رله (اختیاری)",
++    entry: "ورودی(های) ورود",
++    entryHint: "فقط ورودی‌های انتخاب‌شده از طریق این مقصد رله می‌شوند — همه کاربران آن‌ها از مقصد خارج خواهند شد.",
++    create: "ایجاد رله",
++    convertFail: "تجزیه لینک اشتراک ممکن نشد",
++    success: "رله ایجاد شد",
++    successButTest: "رله ایجاد شد، اما تست مقصد موفق نبود — لینک را بررسی کنید یا در صفحه «خروجی‌ها» دوباره تست کنید",
++    testOk: "مقصد سالم است",
++    testFail: "تست مقصد ناموفق بود",
++    empty: "هنوز رله‌ای وجود ندارد. برای ساخت، روی «افزودن رله» کلیک کنید.",
++    delConfirm: "این رله (قانون مسیر و خروجی مقصد آن) حذف شود؟",
++    clearAllConfirm: "همه رله‌ها (قوانین مسیر + خروجی‌های مقصد) حذف شوند؟ این کار برگشت‌پذیر نیست.",
++    entryTaken: "از قبل توسط رله دیگری رله می‌شود — sing-box اولین قانون منطبق را به کار می‌برد، پس این رله جدید برای این موارد اعمال نخواهد شد:",
++    entryTakenBy: "(از قبل ← {owner})",
++    shadowedBy: "{inbound} ← همچنان از طریق {owner} خارج می‌شود",
++    shadowedAll: "اعمال نشده: همه ورودی‌های ورود از قبل توسط رله‌های قبلی گرفته شده‌اند. ورودی دیگری انتخاب کنید (هر ورودی یک مقصد).",
++    shadowedSome: "بخشی اعمال شده: برخی ورودی‌های ورود از قبل توسط رله‌های قبلی گرفته شده‌اند:",
++    modeNew: "ساخت ورودی اختصاصی (پیشنهادی) — نودهای فعلی دست نمی‌خورند",
++    modeExisting: "استفاده از یک نود موجود به‌عنوان ورود (پیشرفته) — همه کاربران آن از مقصد خارج می‌شوند",
++    entryProto: "پروتکل ورود",
++    newUser: "ساخت کاربر برای این رله",
++    newUserHint: "لینک آن پس از اتمام نمایش داده می‌شود؛ اگر خالی بگذارید فقط به کاربران موجود سمت راست دسترسی داده می‌شود",
++    alsoUsers: "دسترسی به کاربران موجود هم داده شود (اختیاری)",
++    alsoUsersHint: "آن‌ها یک لینک اضافه از طریق مقصد می‌گیرند؛ لینک‌های قبلی‌شان تغییری نمی‌کند",
++    newNote: "یک ورودی جدید (پورت جدید، لینک جدید) فقط برای این مقصد ساخته می‌شود. نودها و لینک‌های فعلی همان‌طور می‌مانند و همچنان مستقیم خارج می‌شوند.",
++    existingWarnTitle: "هشدار: نود(های) انتخاب‌شده به‌طور کامل از طریق مقصد خارج می‌شوند، نه دیگر از IP این سرور",
++    existingWarnLine: "«{inbound}» — همه {n} کاربر آن تحت تأثیر قرار می‌گیرند",
++    existingWarnHint: "برای اینکه نود قبلی همان‌طور بماند و فقط یک لینک مقصد اضافه شود، گزینه «ساخت ورودی اختصاصی» را در بالا انتخاب کنید.",
++    existingAck: "متوجه هستم: همه کاربران این نودها از طریق مقصد خارج خواهند شد",
++    existingNeedAck: "لطفاً ابتدا تأیید کنید: همه کاربران نودهای انتخاب‌شده از طریق مقصد خارج خواهند شد",
++    newLinks: "لینک‌های این رله (برای وارد کردن توسط کاربران):",
++    portUsed: "این پورت از قبل توسط ورودی دیگری استفاده می‌شود",
++    needUser: "نام کاربر جدید را وارد کنید یا دست‌کم یک کاربر موجود را انتخاب کنید",
++    entryFail: "ساخت ورودی رله ناموفق بود؛ خروجی مقصد برگردانده شد",
++    sharedEntry: "«{inbound}» یک نود معمولی است — اکنون همه {n} کاربر آن از طریق {out} خارج می‌شوند",
++    stageLanding: "در حال افزودن خروجی مقصد…",
++    stageEntry: "در حال ساخت ورودی اختصاصی و کاربر…",
++    stageRoute: "در حال نوشتن مسیر و ریستارت هسته…",
++    stageTest: "در حال تست مقصد (حداکثر ۱۵ ثانیه)…",
++    outboundFail: "خروجی مقصد ذخیره نشد؛ هیچ چیزی تغییر نکرد. خطا را پایین سمت راست ببینید.",
++    routeFail: "مسیر ذخیره نشد؛ همه چیزهایی که در این تلاش ساخته شده بودند برگردانده شدند. خطا را پایین سمت راست ببینید و دوباره تلاش کنید.",
++    delUnknown: "هنگام حذف مسیر، ارتباط با پنل قطع شد؛ چیز دیگری حذف نشد. صفحه را تازه کنید و دوباره تلاش کنید.",
++    delNotSaved: "حذف مسیر ذخیره نشد، بنابراین خروجی مقصد (لندینگ) و ورودی آن حذف نشدند. صفحه را تازه کنید و دوباره تلاش کنید (اگر پایین سمت راست خطایی هست، اول آن را ببینید).",
++    outboundKept: "رله حذف شد؛ خروجی مقصد {out} نگه داشته شد، چون هنوز در این موارد استفاده می‌شود: {where}. ابتدا این ارجاع‌ها را بردارید، سپس آن را در صفحه «خروجی‌ها» حذف کنید.",
++    outboundCheckFail: "رله حذف شد؛ خروجی مقصد {out} نگه داشته شد، چون پنل نتوانست بررسی کند که آیا جای دیگری هنوز از آن استفاده می‌کند یا نه. صفحه را تازه کنید و اگر استفاده نمی‌شود، آن را در صفحه «خروجی‌ها» حذف کنید.",
++    outboundDelFail: "خروجی مقصد {out} حذف نشد. آن را به‌صورت دستی در صفحه «خروجی‌ها» حذف کنید.",
++    routeUnknown: "هنگام ذخیره مسیر، ارتباط با پنل قطع شد و معلوم نیست ذخیره شده یا نه. هیچ چیزی برگردانده نشد. صفحه «رله» را تازه کنید: اگر رله در فهرست هست، ساخته شده است؛ اگر نیست، خروجی مقصد تازه‌ساخته و ورودی relay-in- آن را حذف کنید.",
++    routeUnknownExisting: "هنگام ذخیره مسیر، ارتباط با پنل قطع شد و معلوم نیست ذخیره شده یا نه. هیچ چیزی برگردانده نشد. صفحه «رله» را تازه کنید: اگر رله در فهرست هست، ساخته شده است؛ اگر نیست، خروجی مقصد تازه‌ساخته را حذف کنید (نود فعلی شما تغییری نکرده است).",
++    exitVia: "خروج ← {out}",
++  },
++  exportLinks: {
++    btn: "خروجی گرفتن",
++    title: "خروجی گرفتن از لینک‌ها",
++    desc: "همه لینک‌های اشتراک کاربران، هر کدام در یک خط. در v2rayN: Servers ← Import bulk URL from clipboard (Ctrl+V).",
++    copy: "کپی همه",
++    empty: "لینکی برای خروجی گرفتن وجود ندارد",
++    plain: "متن ساده",
++    base64: "Base64",
++    base64Hint: "Base64 (قالب محتوای سابسکریپشن) — برای ابزارهایی که یک متن کدگذاری‌شده واحد را وارد می‌کنند.",
++    subTab: "سابسکریپشن",
++    linksTab: "همه لینک‌ها",
++    subDesc: "یک آدرس سابسکریپشن به کلاینت خود (v2rayN / Shadowrocket) اضافه کنید — همه پروتکل‌های آن کاربر را دریافت و خودکار به‌روزرسانی می‌کند.",
++  },
+   error: {
+     dplData: "داده تکراری",
+     core: "خطا در سینگ‌باکس",
+@@ -36,10 +137,21 @@ export default {
+     dark: "تیره",
+     system: "سیستم",
+   },
++  skin: {
++    title: "ظاهر",
++    aurora: "شفق قطبی",
++    mesh: "مش",
++    deepsea: "اعماق دریا",
++    sunrise: "طلوع",
++    cyber: "نئون سایبری",
++    mint: "نعنایی",
++  },
+   pages: {
+     login: "ورود",
+     home: "خانه",
+     inbounds: "ورودی‌ها",
++    relay: "رله",
++    servers: "سرورها",
+     outbounds: "خروجی‌ها",
+     endpoints: "درگاه‌ها",
+     services: "خدمات",
+@@ -115,6 +227,32 @@ export default {
+     headers: "سربرگ‌ها",
+     key: "نام",
+     value: "مقدار",
++    server: "سرور",
++  },
++  server: {
++    add: "افزودن سرور",
++    name: "نام",
++    url: "آدرس پنل",
++    urlHint: "آدرس کامل پنل، مثلاً http://1.2.3.4:2095/path/",
++    username: "نام کاربری",
++    password: "کلمه عبور",
++    token: "توکن API",
++    tokenHint: "توکن APIv2 سرور راه دور برای مدیریت متمرکز — آن را روی همان سرور بسازید (باید همین نسخه فورک s-ui روی آن اجرا شود).",
++    local: "محلی",
++    deployTo: "استقرار روی",
++    manage: "مدیریت",
++    managing: "در حال مدیریت",
++    test: "تست",
++    testing: "در حال تست…",
++    online: "آنلاین",
++    offline: "آفلاین",
++    wipeNodes: "همه نودهای این سرور هم حذف شوند (برگشت‌ناپذیر)",
++    remark: "توضیح",
++    open: "باز کردن",
++    openAll: "باز کردن همه",
++    copyPw: "کپی کلمه عبور",
++    pwCopied: "پنل باز شد — کلمه عبور کپی شد، برای ورود آن را بچسبانید",
++    empty: "هنوز سروری وجود ندارد. پنل‌های دیگر خود را اینجا اضافه کنید تا با یک کلیک باز شوند.",
+   },
+   actions: {
+     action: "فرمان",
+@@ -136,6 +274,13 @@ export default {
+     disable: "غیرفعال",
+     close: "بستن",
+     restartApp: "ریستارت پنل",
++    updatePanel: "بروزرسانی به",
++    updateConfirm: "این کار آخرین نسخه را دانلود و پنل را ریستارت می‌کند (حدود ۱ تا ۲ دقیقه). سابسکریپشن‌ها و نودها به کار خود ادامه می‌دهند. ادامه می‌دهید؟",
++    updating: "در حال بروزرسانی…",
++    updateWaiting: "در حال بروزرسانی به {v}: پنل نسخه جدید را دانلود و خودش را ریستارت می‌کند (حدود ۱ تا ۲ دقیقه). پس از اتمام، این صفحه خودکار تازه می‌شود.",
++    updateDone: "به {v} بروزرسانی شد، در حال بارگذاری مجدد…",
++    updateSlow: "پس از ۵ دقیقه پنل با نسخه جدید بالا نیامده است. صفحه را تازه کنید؛ اگر باز هم نشد، با SSH وارد شوید و s-ui → update را اجرا کنید تا ببینید کجا متوقف می‌شود.",
++    updateStarted: "بروزرسانی شروع شد. پنل خودش ریستارت می‌شود — یکی دو دقیقه بعد این صفحه را تازه کنید.",
+     restartSb: "ریستارت سینگ‌باکس",
+   },
+   login: {
+@@ -147,6 +292,9 @@ export default {
+   },
+   menu: {
+     logout: "خروج",
++    site: "وبلاگ",
++    youtube: "YouTube",
++    vps: "VPS پیشنهادی",
+   },
+   admin: {
+     changeCred: "ویرایش داده‌ها",
+@@ -406,7 +554,10 @@ export default {
+     addr: "آدرس سرور",
+     port: "پورت سرور",
+     addUrlTest: "افزودن URLTest",
+-    delay: "تأخیر"
++    delay: "تأخیر",
++    inUse: "{tag} حذف نشد: هنوز توسط {where} استفاده می‌شود. حذف آن باعث می‌شود این موارد به چیزی اشاره نکنند و ممکن است هسته اجرا نشود. ابتدا این ارجاع‌ها را بردارید، سپس آن را حذف کنید.",
++    epInUse: "درگاه {tag} حذف نشد: هنوز توسط {where} استفاده می‌شود. حذف آن باعث می‌شود این موارد به درگاهی اشاره کنند که دیگر وجود ندارد و ممکن است هسته اجرا نشود. ابتدا این ارجاع‌ها را بردارید، سپس آن را حذف کنید.",
++    checkFail: "{tag} حذف نشد: پنل نتوانست بررسی کند که آیا هنوز جایی از آن استفاده می‌کند یا نه. صفحه را تازه کنید و دوباره تلاش کنید.",
+   },
+   rule: {
+     add: "ایجاد قانون",
+diff --git a/src/locales/ru.ts b/src/locales/ru.ts
+index 90e8157..45de8a5 100644
+--- a/src/locales/ru.ts
++++ b/src/locales/ru.ts
+@@ -26,6 +26,107 @@ export default {
+   count: "Количество",
+   template: "Шаблон",
+   editor: "Редактор",
++  tmsBanner: {
++    text: "Попробуйте клиент TMS: частые задачи (установка в один клик, создание протоколов и ретрансляторов, смена портов, удаление, проверка задержки) в клиенте делаются проще.",
++    link: "Скачать клиент TMS",
++  },
++  quickTemplate: {
++    btn: "Быстрое добавление",
++    title: "Шаблоны в один клик",
++    pick: "Шаблон",
++    sni: "Домен маскировки (SNI)",
++    sniHint: "Домен для маскировки (цель рукопожатия Reality или имя самоподписанного сертификата)",
++    create: "Создать",
++    clearAll: "Удалить все",
++    clearAllConfirm: "Удалить ВСЕ входящие подключения (и их выделенных клиентов)? Это действие нельзя отменить.",
++    all: "★ Все протоколы",
++    allDesc: "Создать сразу все {n} протоколов с одним общим клиентом (одна учётная запись — все протоколы). Порты назначаются автоматически. Затем откроется QR-код со всеми ссылками.",
++    vlessReality: "VLESS + Reality (Vision)",
++    vlessRealityDesc: "Рекомендуется. Сертификат не нужен — Reality заимствует TLS реального сайта. В один клик создаются входящее подключение, ключи Reality и первый клиент.",
++    shadowsocks: "Shadowsocks 2022",
++    shadowsocksDesc: "Shadowsocks 2022 (blake3-aes-256-gcm). Без сертификата, просто и надёжно.",
++    hysteria2: "Hysteria2 (самоподписанный TLS)",
++    hysteria2Desc: "Hysteria2 поверх QUIC с автоматически созданным самоподписанным сертификатом — хорошо работает на каналах с потерями и высокой задержкой. Клиенты автоматически доверяют самоподписанному сертификату (insecure).",
++    tuic: "TUIC (самоподписанный TLS)",
++    tuicDesc: "TUIC v5 поверх QUIC с автоматически созданным самоподписанным сертификатом. Быстро работает в мобильных сетях и на каналах с потерями. Клиент автоматически доверяет сертификату (insecure).",
++    trojan: "Trojan (самоподписанный TLS)",
++    trojanDesc: "Trojan поверх TLS с автоматически созданным самоподписанным сертификатом. Широко поддерживается. Клиент автоматически доверяет сертификату (insecure).",
++    vmess: "VMess (самоподписанный TLS)",
++    vmessDesc: "VMess поверх TLS с автоматически созданным самоподписанным сертификатом. Максимальная совместимость с клиентами. Клиент автоматически доверяет сертификату (insecure).",
++    anytls: "AnyTLS (самоподписанный TLS)",
++    anytlsDesc: "AnyTLS с автоматически созданным самоподписанным сертификатом. Новый протокол — нужен свежий клиент. Клиент автоматически доверяет сертификату (insecure).",
++    success: "Шаблон успешно создан",
++    failName: "Тег входящего подключения или имя клиента уже существует, попробуйте ещё раз",
++  },
++  relay: {
++    btn: "Добавить ретранслятор",
++    title: "Добавить ретранслятор (транзит)",
++    desc: "Добавьте ретранслятор, трафик которого выходит через узел выхода. Вставьте ссылку узла выхода; по умолчанию создаётся отдельный вход, существующие узлы не затрагиваются.",
++    link: "Ссылка узла выхода",
++    linkHint: "vless:// vmess:// trojan:// ss:// hysteria2:// tuic:// ... или SOCKS5  IP:PORT:USER:PASS",
++    name: "Имя ретранслятора (необязательно)",
++    entry: "Входящие подключения входа",
++    entryHint: "Через этот узел выхода пойдут только выбранные входящие подключения — все их пользователи будут выходить через узел выхода.",
++    create: "Создать ретранслятор",
++    convertFail: "Не удалось разобрать ссылку",
++    success: "Ретранслятор создан",
++    successButTest: "Ретранслятор создан, но проверка узла выхода не прошла — проверьте ссылку или повторите тест на странице «Исходящие»",
++    testOk: "Узел выхода доступен",
++    testFail: "Проверка узла выхода не прошла",
++    empty: "Ретрансляторов пока нет. Нажмите «Добавить ретранслятор», чтобы создать.",
++    delConfirm: "Удалить этот ретранслятор (его правило маршрутизации и исходящее подключение выхода)?",
++    clearAllConfirm: "Удалить ВСЕ ретрансляторы (правила маршрутизации и исходящие подключения выхода)? Это действие нельзя отменить.",
++    entryTaken: "Уже используется другим ретранслятором — sing-box применяет ПЕРВОЕ подходящее правило, поэтому новый ретранслятор НЕ будет действовать для:",
++    entryTakenBy: "(уже → {owner})",
++    shadowedBy: "{inbound} → по-прежнему выходит через {owner}",
++    shadowedAll: "Не действует: все входящие подключения входа уже заняты ретранслятором выше. Выберите другое входящее подключение (один узел выхода на одно входящее).",
++    shadowedSome: "Действует частично: некоторые входящие подключения входа уже заняты ретранслятором выше:",
++    modeNew: "Создать отдельный вход (рекомендуется) — существующие узлы не затрагиваются",
++    modeExisting: "Использовать существующий узел как вход (для опытных) — ВСЕ его пользователи будут выходить через узел выхода",
++    entryProto: "Протокол входа",
++    newUser: "Создать пользователя для этого ретранслятора",
++    newUserHint: "Его ссылка будет показана по завершении; оставьте пустым, чтобы выдать доступ только выбранным справа существующим пользователям",
++    alsoUsers: "Также выдать существующим пользователям (необязательно)",
++    alsoUsersHint: "Они получат дополнительную ссылку через узел выхода; их старые ссылки не изменятся",
++    newNote: "Для этого узла выхода создаётся новое входящее подключение (новый порт, новая ссылка). Существующие узлы и ссылки остаются как есть и по-прежнему выходят напрямую.",
++    existingWarnTitle: "Внимание: выбранные узлы будут целиком выходить через узел выхода, а не через IP этого сервера",
++    existingWarnLine: "«{inbound}» — затронуты все его пользователи ({n})",
++    existingWarnHint: "Чтобы оставить старый узел как есть и добавить ещё одну ссылку через узел выхода, выберите выше «Создать отдельный вход».",
++    existingAck: "Я понимаю: все пользователи этих узлов будут выходить через узел выхода",
++    existingNeedAck: "Сначала подтвердите: все пользователи выбранных узлов будут выходить через узел выхода",
++    newLinks: "Ссылки этого ретранслятора (для импорта пользователями):",
++    portUsed: "Этот порт уже занят другим входящим подключением",
++    needUser: "Введите имя нового пользователя или выберите хотя бы одного существующего",
++    entryFail: "Не удалось создать вход ретранслятора; исходящее подключение выхода отменено",
++    sharedEntry: "«{inbound}» — обычный узел: все его пользователи ({n}) теперь выходят через {out}",
++    stageLanding: "Добавление исходящего подключения выхода…",
++    stageEntry: "Создание отдельного входа и пользователя…",
++    stageRoute: "Запись маршрута и перезапуск ядра…",
++    stageTest: "Проверка узла выхода (до 15 с)…",
++    outboundFail: "Исходящее подключение выхода не сохранено; ничего не изменено. Причина — в сообщении об ошибке внизу справа.",
++    routeFail: "Маршрут не сохранён; всё, что было создано в этой попытке, отменено. Посмотрите ошибку внизу справа и повторите.",
++    delUnknown: "Связь с панелью прервалась во время удаления маршрута; больше ничего не удалено. Обновите страницу и повторите попытку.",
++    delNotSaved: "Удаление маршрута не сохранилось, поэтому исходящее подключение выхода и его вход не удалены. Обновите страницу и повторите попытку (если внизу справа есть ошибка, сначала посмотрите её).",
++    outboundKept: "Ретранслятор удалён; исходящее подключение выхода {out} сохранено, так как оно всё ещё используется: {where}. Сначала уберите эти ссылки, затем удалите его на странице «Исходящие».",
++    outboundCheckFail: "Ретранслятор удалён; исходящее подключение выхода {out} сохранено, так как панель не смогла проверить, используется ли оно где-то ещё. Обновите страницу и, если оно не используется, удалите его на странице «Исходящие».",
++    outboundDelFail: "Не удалось удалить исходящее подключение выхода {out}. Удалите его вручную на странице «Исходящие».",
++    routeUnknown: "Связь с панелью прервалась во время сохранения маршрута, поэтому неизвестно, сохранился ли он. Ничего не откатывалось. Обновите страницу «Ретрансляторы»: если ретранслятор есть в списке, он создан; если нет, удалите новое исходящее подключение выхода и его входящее подключение relay-in-.",
++    routeUnknownExisting: "Связь с панелью прервалась во время сохранения маршрута, поэтому неизвестно, сохранился ли он. Ничего не откатывалось. Обновите страницу «Ретрансляторы»: если ретранслятор есть в списке, он создан; если нет, удалите новое исходящее подключение выхода (ваш существующий узел не изменён).",
++    exitVia: "Выход → {out}",
++  },
++  exportLinks: {
++    btn: "Экспорт",
++    title: "Экспорт ссылок",
++    desc: "Все ссылки клиентов, по одной в строке. В v2rayN: Серверы → Импорт ссылок из буфера обмена (Ctrl+V).",
++    copy: "Копировать все",
++    empty: "Нет ссылок для экспорта",
++    plain: "Текст",
++    base64: "Base64",
++    base64Hint: "Base64 (формат содержимого подписки) — для программ, которые импортируют один закодированный блок.",
++    subTab: "Подписка",
++    linksTab: "Все ссылки",
++    subDesc: "Добавьте в клиент (v2rayN / Shadowrocket) одну ссылку подписки — он загрузит все протоколы этого клиента и будет обновлять их автоматически.",
++  },
+   error: {
+     dplData: "Дублирующие данные",
+     core: "Ошибка Sing-Box",
+@@ -36,10 +137,21 @@ export default {
+     dark: "Темный",
+     system: "Система",
+   },
++  skin: {
++    title: "Оформление",
++    aurora: "Северное сияние",
++    mesh: "Градиентная сетка",
++    deepsea: "Глубокое море",
++    sunrise: "Рассвет",
++    cyber: "Кибер-неон",
++    mint: "Мята",
++  },
+   pages: {
+     login: "Вход",
+     home: "Главная",
+     inbounds: "Входящие",
++    relay: "Ретрансляторы",
++    servers: "Серверы",
+     outbounds: "Исходящие",
+     services: "Устройства",
+     endpoints: "Эндпоинты",
+@@ -115,6 +227,32 @@ export default {
+     headers: "Заголовки",
+     key: "Ключ",
+     value: "Значение",
++    server: "Сервер",
++  },
++  server: {
++    add: "Добавить сервер",
++    name: "Название",
++    url: "Адрес панели",
++    urlHint: "Полный адрес панели, например http://1.2.3.4:2095/path/",
++    username: "Имя пользователя",
++    password: "Пароль",
++    token: "API-токен",
++    tokenHint: "Токен удалённого APIv2 для централизованного управления — создайте его на том сервере (там должен работать этот форк s-ui).",
++    local: "Локальный",
++    deployTo: "Развернуть на",
++    manage: "Управлять",
++    managing: "Сейчас управляется",
++    test: "Проверить",
++    testing: "Проверка…",
++    online: "В сети",
++    offline: "Не в сети",
++    wipeNodes: "Также удалить все узлы на этом сервере (необратимо)",
++    remark: "Примечание",
++    open: "Открыть",
++    openAll: "Открыть все",
++    copyPw: "Копировать пароль",
++    pwCopied: "Панель открыта — пароль скопирован, вставьте его для входа",
++    empty: "Серверов пока нет. Добавьте сюда другие свои панели, чтобы открывать их в один клик.",
+   },
+   actions: {
+     action: "Действие",
+@@ -136,6 +274,13 @@ export default {
+     disable: "Отключить",
+     close: "Закрыть",
+     restartApp: "Перезапустить приложение",
++    updatePanel: "Обновить до",
++    updateConfirm: "Будет загружена последняя версия, и панель перезапустится (около 1–2 минут). Подписки и узлы продолжат работать. Продолжить?",
++    updating: "Обновление…",
++    updateWaiting: "Обновление до {v}: панель загружает новую версию и перезапускается сама (около 1–2 мин). По завершении страница обновится автоматически.",
++    updateDone: "Обновлено до {v}, перезагрузка…",
++    updateSlow: "Через 5 минут панель так и не вернулась на новой версии. Обновите страницу; если не поможет, зайдите по SSH и выполните s-ui → update, чтобы увидеть, на каком шаге всё остановилось.",
++    updateStarted: "Обновление запущено. Панель перезапустится сама — обновите эту страницу через минуту-другую.",
+     restartSb: "Перезапустить Singbox",
+     apply: "Применить",
+   },
+@@ -148,6 +293,9 @@ export default {
+   },
+   menu: {
+     logout: "Выйти",
++    site: "Блог",
++    youtube: "YouTube",
++    vps: "Подборка VPS",
+   },
+   admin: {
+     changeCred: "Изменить учетные данные",
+@@ -408,6 +556,9 @@ export default {
+     port: "Порт сервера",
+     addUrlTest: "Добавить URLTest",
+     delay: "Задержка",
++    inUse: "{tag} не удалён: он всё ещё используется: {where}. После удаления эти ссылки указывали бы в пустоту, и ядро могло бы не запуститься. Сначала уберите эти ссылки, затем удалите его.",
++    epInUse: "Эндпоинт {tag} не удалён: он всё ещё используется: {where}. После удаления эти ссылки указывали бы на несуществующий эндпоинт, и ядро могло бы не запуститься. Сначала уберите эти ссылки, затем удалите его.",
++    checkFail: "{tag} не удалён: панель не смогла проверить, используется ли он где-то ещё. Обновите страницу и повторите попытку.",
+   },
+   rule: {
+     add: "Добавить правило",
+diff --git a/src/locales/vi.ts b/src/locales/vi.ts
+index 0a7f77f..d10dfc2 100644
+--- a/src/locales/vi.ts
++++ b/src/locales/vi.ts
+@@ -26,6 +26,107 @@ export default {
+   count: "Đếm",
+   template: "Mẫu",
+   editor: "Bản sử dụng",
++  tmsBanner: {
++    text: "Hãy thử ứng dụng TMS: các thao tác thường dùng (cài đặt một chạm, tạo giao thức, tạo chuyển tiếp, đổi cổng, gỡ cài đặt, đo độ trễ) đều có trong ứng dụng và làm dễ hơn.",
++    link: "Tải ứng dụng TMS",
++  },
++  quickTemplate: {
++    btn: "Thêm nhanh",
++    title: "Mẫu một chạm",
++    pick: "Mẫu",
++    sni: "Tên miền ngụy trang (SNI)",
++    sniHint: "Tên miền dùng để ngụy trang (đích bắt tay của Reality hoặc tên của chứng chỉ tự ký)",
++    create: "Tạo",
++    clearAll: "Xóa tất cả",
++    clearAllConfirm: "Xóa TẤT CẢ đầu vào (cùng các khách hàng riêng của chúng)? Không thể hoàn tác.",
++    all: "★ Tất cả giao thức",
++    allDesc: "Tạo cùng lúc cả {n} giao thức, dùng chung một khách hàng (một danh tính, mọi giao thức). Cổng được tự động gán. Hiện mã QR chứa mọi liên kết.",
++    vlessReality: "VLESS + Reality (Vision)",
++    vlessRealityDesc: "Khuyên dùng. Không cần chứng chỉ — mượn TLS của một trang web thật qua Reality. Tạo đầu vào, khóa Reality và khách hàng đầu tiên chỉ bằng một lần bấm.",
++    shadowsocks: "Shadowsocks 2022",
++    shadowsocksDesc: "Shadowsocks 2022 (blake3-aes-256-gcm). Không cần chứng chỉ, đơn giản và ổn định.",
++    hysteria2: "Hysteria2 (TLS tự ký)",
++    hysteria2Desc: "Hysteria2 qua QUIC với chứng chỉ tự ký tạo tự động — rất tốt trên đường truyền mất gói / độ trễ cao. Ứng dụng khách tự động tin chứng chỉ tự ký (insecure).",
++    tuic: "TUIC (TLS tự ký)",
++    tuicDesc: "TUIC v5 qua QUIC với chứng chỉ tự ký tạo tự động. Nhanh trên di động / đường truyền mất gói. Ứng dụng khách tự động tin chứng chỉ (insecure).",
++    trojan: "Trojan (TLS tự ký)",
++    trojanDesc: "Trojan qua TLS với chứng chỉ tự ký tạo tự động. Được hỗ trợ rộng rãi. Ứng dụng khách tự động tin chứng chỉ (insecure).",
++    vmess: "VMess (TLS tự ký)",
++    vmessDesc: "VMess qua TLS với chứng chỉ tự ký tạo tự động. Tương thích tối đa với ứng dụng khách. Ứng dụng khách tự động tin chứng chỉ (insecure).",
++    anytls: "AnyTLS (TLS tự ký)",
++    anytlsDesc: "AnyTLS với chứng chỉ tự ký tạo tự động. Giao thức mới hơn — cần ứng dụng khách bản gần đây. Ứng dụng khách tự động tin chứng chỉ (insecure).",
++    success: "Đã tạo từ mẫu thành công",
++    failName: "Thẻ đầu vào hoặc tên khách hàng đã tồn tại, vui lòng thử lại",
++  },
++  relay: {
++    btn: "Thêm chuyển tiếp",
++    title: "Thêm chuyển tiếp (trung chuyển)",
++    desc: "Thêm một chuyển tiếp đi ra qua nút landing. Dán liên kết chia sẻ của nút landing; mặc định sẽ tạo một lối vào riêng và không đụng đến các nút hiện có.",
++    link: "Liên kết chia sẻ của nút landing",
++    linkHint: "vless:// vmess:// trojan:// ss:// hysteria2:// tuic:// ... hoặc SOCKS5  IP:PORT:USER:PASS",
++    name: "Tên chuyển tiếp (tùy chọn)",
++    entry: "Đầu vào làm lối vào",
++    entryHint: "Chỉ các đầu vào được chọn mới chuyển tiếp qua nút landing này — mọi người dùng của chúng sẽ đi ra qua nút landing.",
++    create: "Tạo chuyển tiếp",
++    convertFail: "Không thể phân tích liên kết chia sẻ",
++    success: "Đã tạo chuyển tiếp",
++    successButTest: "Đã tạo chuyển tiếp, nhưng kiểm tra nút landing không đạt — hãy kiểm tra lại liên kết hoặc kiểm tra lại ở trang \"Đầu ra\"",
++    testOk: "Nút landing hoạt động tốt",
++    testFail: "Kiểm tra nút landing thất bại",
++    empty: "Chưa có chuyển tiếp nào. Bấm \"Thêm chuyển tiếp\" để tạo.",
++    delConfirm: "Xóa chuyển tiếp này (quy tắc định tuyến và đầu ra landing của nó)?",
++    clearAllConfirm: "Xóa TẤT CẢ chuyển tiếp (quy tắc định tuyến + đầu ra landing)? Không thể hoàn tác.",
++    entryTaken: "Đã được một chuyển tiếp khác sử dụng — sing-box dùng quy tắc khớp ĐẦU TIÊN, nên chuyển tiếp mới này sẽ KHÔNG có hiệu lực với:",
++    entryTakenBy: "(đã → {owner})",
++    shadowedBy: "{inbound} → vẫn đi ra qua {owner}",
++    shadowedAll: "Không có hiệu lực: mọi đầu vào làm lối vào đều đã bị một chuyển tiếp trước đó chiếm. Hãy chọn đầu vào khác (mỗi đầu vào một nút landing).",
++    shadowedSome: "Có hiệu lực một phần: một số đầu vào làm lối vào đã bị một chuyển tiếp trước đó chiếm:",
++    modeNew: "Tạo lối vào riêng (khuyên dùng) — các nút hiện có không bị ảnh hưởng",
++    modeExisting: "Dùng một nút hiện có làm lối vào (nâng cao) — TẤT CẢ người dùng của nút đó sẽ đi ra qua nút landing",
++    entryProto: "Giao thức lối vào",
++    newUser: "Tạo người dùng cho chuyển tiếp này",
++    newUserHint: "Liên kết của người dùng sẽ hiện khi xong; để trống nếu chỉ cấp cho người dùng hiện có ở bên phải",
++    alsoUsers: "Cấp thêm cho người dùng hiện có (tùy chọn)",
++    alsoUsersHint: "Họ được thêm một liên kết đi qua nút landing; liên kết cũ không thay đổi",
++    newNote: "Một đầu vào mới (cổng mới, liên kết mới) được tạo riêng cho nút landing này. Các nút và liên kết hiện có giữ nguyên và vẫn đi ra trực tiếp.",
++    existingWarnTitle: "Cảnh báo: (các) nút được chọn sẽ đi ra hoàn toàn qua nút landing, không còn dùng IP của máy chủ này",
++    existingWarnLine: "\"{inbound}\" — cả {n} người dùng trên đó đều bị ảnh hưởng",
++    existingWarnHint: "Muốn giữ nguyên nút cũ và chỉ thêm một liên kết đi qua nút landing, hãy chọn \"Tạo lối vào riêng\" ở trên.",
++    existingAck: "Tôi hiểu: mọi người dùng của các nút này sẽ đi ra qua nút landing",
++    existingNeedAck: "Vui lòng xác nhận trước: mọi người dùng của các nút được chọn sẽ đi ra qua nút landing",
++    newLinks: "Liên kết của chuyển tiếp này (để người dùng nhập):",
++    portUsed: "Cổng này đã được một đầu vào khác sử dụng",
++    needUser: "Nhập tên người dùng mới, hoặc chọn ít nhất một người dùng hiện có",
++    entryFail: "Tạo lối vào chuyển tiếp thất bại; đầu ra landing đã được hoàn tác",
++    sharedEntry: "\"{inbound}\" là nút thông thường — cả {n} người dùng của nó giờ đi ra qua {out}",
++    stageLanding: "Đang thêm đầu ra landing…",
++    stageEntry: "Đang tạo lối vào riêng và người dùng…",
++    stageRoute: "Đang ghi định tuyến và khởi động lại lõi…",
++    stageTest: "Đang kiểm tra nút landing (tối đa 15 giây)…",
++    outboundFail: "Đầu ra landing chưa được lưu; không có gì thay đổi. Xem lỗi ở góc dưới bên phải.",
++    routeFail: "Định tuyến chưa được lưu; mọi thứ tạo ra trong lần này đã được hoàn tác. Xem lỗi ở góc dưới bên phải và thử lại.",
++    delUnknown: "Mất kết nối với bảng điều khiển khi đang gỡ tuyến; không có gì khác bị xóa. Hãy tải lại trang và thử lại.",
++    delNotSaved: "Việc gỡ tuyến chưa được lưu, nên đầu ra landing và lối vào của nó chưa bị xóa. Hãy tải lại trang và thử lại (nếu có lỗi ở góc dưới bên phải, hãy xem trước).",
++    outboundKept: "Đã xóa chuyển tiếp; đầu ra landing {out} được giữ lại vì vẫn đang được dùng bởi: {where}. Hãy gỡ các tham chiếu đó trước, rồi xóa nó ở trang \"Đầu ra\".",
++    outboundCheckFail: "Đã xóa chuyển tiếp; đầu ra landing {out} được giữ lại vì bảng điều khiển không kiểm tra được liệu nó còn được dùng ở nơi khác hay không. Hãy tải lại trang và xóa nó ở trang \"Đầu ra\" nếu không còn dùng.",
++    outboundDelFail: "Không xóa được đầu ra landing {out}. Hãy xóa thủ công ở trang \"Đầu ra\".",
++    routeUnknown: "Mất kết nối với bảng điều khiển khi đang lưu tuyến, nên không rõ đã lưu hay chưa. Không có gì bị hoàn tác. Hãy tải lại trang \"Chuyển tiếp\": nếu chuyển tiếp có trong danh sách thì đã tạo xong; nếu không, hãy xóa đầu ra landing vừa tạo và đầu vào relay-in- của nó.",
++    routeUnknownExisting: "Mất kết nối với bảng điều khiển khi đang lưu tuyến, nên không rõ đã lưu hay chưa. Không có gì bị hoàn tác. Hãy tải lại trang \"Chuyển tiếp\": nếu chuyển tiếp có trong danh sách thì đã tạo xong; nếu không, hãy xóa đầu ra landing vừa tạo (nút hiện có của bạn không bị thay đổi).",
++    exitVia: "Đi ra → {out}",
++  },
++  exportLinks: {
++    btn: "Xuất",
++    title: "Xuất liên kết",
++    desc: "Tất cả liên kết chia sẻ của khách hàng, mỗi dòng một liên kết. Trong v2rayN: Servers → Import bulk URL from clipboard (Ctrl+V).",
++    copy: "Sao chép tất cả",
++    empty: "Không có liên kết nào để xuất",
++    plain: "Văn bản thường",
++    base64: "Base64",
++    base64Hint: "Base64 (định dạng nội dung đăng ký) — cho các công cụ nhập một khối dữ liệu đã mã hóa.",
++    subTab: "Đăng ký",
++    linksTab: "Tất cả liên kết",
++    subDesc: "Thêm một URL đăng ký vào ứng dụng khách (v2rayN / Shadowrocket) — nó sẽ lấy mọi giao thức của khách hàng đó và tự động cập nhật.",
++  },
+   error: {
+     dplData: "Dữ liệu trùng lặp",
+     core: "Lỗi Sing-Box",
+@@ -36,10 +137,21 @@ export default {
+     dark: "Xanh",
+     system: "Phòng bán",
+   },
++  skin: {
++    title: "Giao diện",
++    aurora: "Cực quang",
++    mesh: "Lưới màu",
++    deepsea: "Biển sâu",
++    sunrise: "Bình minh",
++    cyber: "Neon Cyber",
++    mint: "Bạc hà",
++  },
+   pages: {
+     login: "Đăng nhập",
+     home: "Trang chủ",
+     inbounds: "Đầu Vào",
++    relay: "Chuyển tiếp",
++    servers: "Máy chủ",
+     outbounds: "Đầu ra",
+     services: "Thiết bị",
+     endpoints: "Câu hình",
+@@ -115,6 +227,32 @@ export default {
+     headers: "Tiêu đề",
+     key: "Chìa khóa",
+     value: "Giá trị",
++    server: "Máy chủ",
++  },
++  server: {
++    add: "Thêm máy chủ",
++    name: "Tên",
++    url: "URL bảng điều khiển",
++    urlHint: "Địa chỉ đầy đủ của bảng điều khiển, ví dụ http://1.2.3.4:2095/path/",
++    username: "Tên người dùng",
++    password: "Mật khẩu",
++    token: "API Token",
++    tokenHint: "Token APIv2 từ xa để quản lý tập trung — tạo trên máy chủ đó (máy chủ đó phải chạy bản fork s-ui này).",
++    local: "Máy này",
++    deployTo: "Triển khai đến",
++    manage: "Quản lý",
++    managing: "Đang quản lý",
++    test: "Kiểm tra",
++    testing: "Đang kiểm tra…",
++    online: "Trực tuyến",
++    offline: "Ngoại tuyến",
++    wipeNodes: "Đồng thời xóa tất cả các nút trên máy chủ này (không thể hoàn tác)",
++    remark: "Ghi chú",
++    open: "Mở",
++    openAll: "Mở tất cả",
++    copyPw: "Sao chép mật khẩu",
++    pwCopied: "Đã mở bảng điều khiển — mật khẩu đã được sao chép, hãy dán để đăng nhập",
++    empty: "Chưa có máy chủ nào. Thêm các bảng điều khiển khác của bạn vào đây để mở chỉ bằng một lần bấm.",
+   },
+   actions: {
+     action: "Hành động",
+@@ -136,6 +274,13 @@ export default {
+     disable: "Vô hiệu hóa",
+     close: "Đóng",
+     restartApp: "Khởi động lại ứng dụng",
++    updatePanel: "Cập nhật lên",
++    updateConfirm: "Thao tác này sẽ tải bản phát hành mới nhất và khởi động lại bảng điều khiển (khoảng 1-2 phút). Đăng ký và các nút vẫn hoạt động bình thường. Tiếp tục?",
++    updating: "Đang cập nhật…",
++    updateWaiting: "Đang cập nhật lên {v}: bảng điều khiển đang tải phiên bản mới và tự khởi động lại (khoảng 1-2 phút). Trang này sẽ tự tải lại khi xong.",
++    updateDone: "Đã cập nhật lên {v}, đang tải lại…",
++    updateSlow: "Sau 5 phút bảng điều khiển vẫn chưa chạy lại ở phiên bản mới. Hãy tải lại trang; nếu vẫn lỗi, hãy SSH vào và chạy s-ui → update để xem bị dừng ở đâu.",
++    updateStarted: "Đã bắt đầu cập nhật. Bảng điều khiển sẽ tự khởi động lại — hãy tải lại trang này sau một hai phút.",
+     restartSb: "Khởi động lại Singbox",
+   },
+   login: {
+@@ -147,6 +292,9 @@ export default {
+   },
+   menu: {
+     logout: "Đăng xuất",
++    site: "Blog",
++    youtube: "YouTube",
++    vps: "VPS đề xuất",
+   },
+   admin: {
+     changeCred: "Thay đổi thông tin đăng nhập",
+@@ -407,6 +555,9 @@ export default {
+     port: "Cổng Máy chủ",
+     addUrlTest: "Thêm URLTest",
+     delay: "Độ trễ",
++    inUse: "{tag} chưa bị xóa: nó vẫn đang được dùng bởi {where}. Xóa nó sẽ khiến các mục đó trỏ vào thứ không tồn tại, có thể làm lõi không khởi động được. Hãy gỡ các tham chiếu đó trước, rồi mới xóa.",
++    epInUse: "Điểm cuối {tag} chưa bị xóa: nó vẫn đang được dùng bởi {where}. Xóa nó sẽ khiến các mục đó trỏ tới một điểm cuối không còn tồn tại, có thể làm lõi không khởi động được. Hãy gỡ các tham chiếu đó trước, rồi mới xóa.",
++    checkFail: "{tag} chưa bị xóa: bảng điều khiển không kiểm tra được liệu nó còn được dùng ở đâu không. Hãy tải lại trang và thử lại.",
+   },
+   rule: {
+     add: "Thêm Quy tắc",
+diff --git a/src/locales/zhcn.ts b/src/locales/zhcn.ts
+index d2e31f5..b1ec656 100644
+--- a/src/locales/zhcn.ts
++++ b/src/locales/zhcn.ts
+@@ -26,6 +26,107 @@ export default {
+   count: "计数",
+   template: "模板",
+   editor: "编辑器",
++  tmsBanner: {
++    text: "推荐使用 TMS 客户端管理:常用功能(一键搭建、建协议、建中转、改端口、卸载、测延迟)都在客户端里,更省事。",
++    link: "下载 TMS 客户端",
++  },
++  quickTemplate: {
++    btn: "一键添加",
++    title: "一键协议模板",
++    pick: "模板",
++    sni: "伪装域名 (SNI)",
++    sniHint: "用作伪装的域名(Reality 握手目标 / 自签证书域名)",
++    create: "创建",
++    clearAll: "清空全部",
++    clearAllConfirm: "删除全部入站(及其专属客户端)?此操作不可撤销。",
++    all: "★ 全部协议",
++    allDesc: "一次性创建全部 {n} 个协议,共用一个客户端(一个身份、所有协议)。端口自动分配。建完弹出含全部链接的二维码。",
++    vlessReality: "VLESS + Reality (Vision)",
++    vlessRealityDesc: "推荐。无需证书——通过 Reality 借用真实网站的 TLS。一键建好入站、Reality 密钥对和首个客户端。",
++    shadowsocks: "Shadowsocks 2022",
++    shadowsocksDesc: "Shadowsocks 2022 (blake3-aes-256-gcm)。无需证书,简单稳定。",
++    hysteria2: "Hysteria2(自签证书)",
++    hysteria2Desc: "Hysteria2(基于 QUIC),自动生成自签证书,弱网/高延迟表现好;已自动让客户端信任自签证书(insecure)。",
++    tuic: "TUIC(自签证书)",
++    tuicDesc: "TUIC v5(基于 QUIC),自动自签证书,移动/弱网下快;已自动让客户端信任证书(insecure)。",
++    trojan: "Trojan(自签证书)",
++    trojanDesc: "Trojan over TLS,自动自签证书,客户端支持广泛;已自动让客户端信任证书(insecure)。",
++    vmess: "VMess(自签证书)",
++    vmessDesc: "VMess over TLS,自动自签证书,客户端兼容性最好;已自动让客户端信任证书(insecure)。",
++    anytls: "AnyTLS(自签证书)",
++    anytlsDesc: "AnyTLS,自动自签证书,较新协议需较新客户端;已自动让客户端信任证书(insecure)。",
++    success: "模板创建成功",
++    failName: "入站标签或客户端名称已存在,请重试",
++  },
++  relay: {
++    btn: "添加中转",
++    title: "添加中转",
++    desc: "添加一条经落地出网的中转。粘贴落地节点的分享链接;默认会新建一个专用入口,原来的节点不受影响。",
++    link: "落地节点分享链接",
++    linkHint: "vless:// vmess:// trojan:// ss:// hysteria2:// tuic:// … 或 socks5  IP:端口:用户:密码",
++    name: "中转名称(可选)",
++    entry: "入口入站",
++    entryHint: "只有选中的入站(节点)会经此落地转发;它们的所有用户都会改从落地出网。",
++    create: "创建中转",
++    convertFail: "无法解析分享链接",
++    success: "中转已创建",
++    successButTest: "中转已创建,但落地测试未通过——请检查链接,或到出站页重测",
++    testOk: "落地连通",
++    testFail: "落地测试失败",
++    empty: "还没有中转。点「添加中转」创建一个。",
++    delConfirm: "删除该中转(它的路由规则 + 落地出站)?",
++    clearAllConfirm: "删除全部中转(路由规则 + 落地出站)?此操作不可撤销。",
++    entryTaken: "所选入站已被别的中转占用。sing-box 只认第一条匹配的规则,这条新中转对它们不会生效:",
++    entryTakenBy: "(已转发到 {owner})",
++    shadowedBy: "{inbound} → 实际仍从 {owner} 出去",
++    shadowedAll: "此中转未生效:入口入站都已被上面的中转占用。请换一个入站(一个落地对应一个入站)。",
++    shadowedSome: "此中转部分未生效:以下入口入站已被上面的中转占用:",
++    modeNew: "新建一个专用入口(推荐)—— 原来的节点不受影响",
++    modeExisting: "用已有节点当入口(高级)—— 该节点的所有用户都改从落地出网",
++    entryProto: "入口协议",
++    newUser: "给这条中转建一个用户",
++    newUserHint: "建好后直接给出链接;留空则只开通给右边选的已有用户",
++    alsoUsers: "同时开通给已有用户(可选)",
++    alsoUsersHint: "选中的用户会多一条走落地的链接,原来的链接不变",
++    newNote: "会新建一个入站(新端口、新链接)专门走这个落地。原来的节点、原来的链接都不动,照常直连。",
++    existingWarnTitle: "注意:选中的节点会整个改从落地出网,不再是本机 IP",
++    existingWarnLine: "「{inbound}」—— 正在用它的 {n} 个用户都会受影响",
++    existingWarnHint: "只想「原来的照用、另外多一条走落地的」,请选上面的「新建一个专用入口」。",
++    existingAck: "我知道,这些节点的用户都改走落地",
++    existingNeedAck: "请先勾选确认:选中节点的所有用户都会改从落地出网",
++    newLinks: "这条中转的链接(给用户导入):",
++    portUsed: "这个端口已被别的入站占用,换一个",
++    needUser: "请填一个新用户名,或选至少一个已有用户",
++    entryFail: "创建中转入口失败,已撤回落地出站",
++    sharedEntry: "「{inbound}」是原来的普通节点,它的 {n} 个用户现在都从 {out} 出网",
++    stageLanding: "正在添加落地出站…",
++    stageEntry: "正在新建专用入口和用户…",
++    stageRoute: "正在写入路由并重启核心…",
++    stageTest: "正在测试落地连通(最长 15 秒)…",
++    outboundFail: "落地出站没保存成功,什么都没改。看右下角的报错原因。",
++    routeFail: "路由没写进去,这次建的落地和入口已全部撤回,什么都没改。看右下角的报错原因再试。",
++    delUnknown: "去掉路由时和面板断了联系,别的都没删。刷新页面再试一次。",
++    delNotSaved: "去掉路由没存上,落地出站和入口都没删。刷新页面再试一次(右下角如有报错可先看原因)。",
++    outboundKept: "中转已删;落地出站 {out} 还被这些地方用着:{where},所以保留没删。先把这些引用去掉,再到「出站管理」删它。",
++    outboundCheckFail: "中转已删;没能查清落地出站 {out} 是否还被别处用着,所以保留没删。刷新页面,确认没用了再到「出站管理」删它。",
++    outboundDelFail: "落地出站 {out} 没删掉,请到「出站管理」手动删。",
++    routeUnknown: "写路由时和面板断了联系,不知道存没存上,所以什么都没撤。刷新「中转管理」:列表里有这条就是建成了;没有就删掉刚建的落地出站和 relay-in- 开头的入站。",
++    routeUnknownExisting: "写路由时和面板断了联系,不知道存没存上,所以什么都没撤。刷新「中转管理」:列表里有这条就是建成了;没有就删掉刚建的落地出站(原有节点没动)。",
++    exitVia: "出口 → {out}",
++  },
++  exportLinks: {
++    btn: "导出",
++    title: "导出链接",
++    desc: "所有客户端的分享链接,每行一条。v2rayN:服务器 → 从剪贴板导入批量URL(Ctrl+V)。",
++    copy: "复制全部",
++    empty: "没有可导出的链接",
++    plain: "明文",
++    base64: "Base64",
++    base64Hint: "Base64(订阅内容格式)——给只认整包编码的工具用。",
++    subTab: "订阅",
++    linksTab: "全部链接",
++    subDesc: "把订阅链接添加到客户端(v2rayN / 小火箭)一次,它会拉取该客户端的全部协议并自动更新。",
++  },
+   error: {
+     dplData: "重复数据",
+     core: "Sing-Box 错误",
+@@ -36,10 +137,21 @@ export default {
+     dark: "深色",
+     system: "跟随系统",
+   },
++  skin: {
++    title: "外观",
++    aurora: "极光",
++    mesh: "流光网格",
++    deepsea: "深海",
++    sunrise: "晨曦",
++    cyber: "赛博霓虹",
++    mint: "薄荷青",
++  },
+   pages: {
+     login: "登录",
+     home: "主页",
+     inbounds: "入站管理",
++    relay: "中转管理",
++    servers: "服务器管理",
+     outbounds: "出站管理",
+     services: "服务管理",
+     endpoints: "节点管理",
+@@ -115,6 +227,32 @@ export default {
+     headers: "标头",
+     key: "键",
+     value: "值",
++    server: "服务器",
++  },
++  server: {
++    add: "添加服务器",
++    name: "名称",
++    url: "面板地址",
++    urlHint: "完整面板地址,如 http://1.2.3.4:2095/path/",
++    username: "用户名",
++    password: "密码",
++    token: "API 令牌",
++    tokenHint: "远程 APIv2 令牌,用于中央管理——在那台服务器上生成(它必须是本 s-ui 改版)。",
++    local: "本机",
++    deployTo: "部署到",
++    manage: "管理",
++    managing: "正在管理",
++    test: "测试",
++    testing: "测试中…",
++    online: "在线",
++    offline: "离线",
++    wipeNodes: "同时清空该服务器上的全部节点(不可恢复)",
++    remark: "备注",
++    open: "打开",
++    openAll: "全部打开",
++    copyPw: "复制密码",
++    pwCopied: "面板已打开,密码已复制,粘贴即可登录",
++    empty: "还没有服务器。把你的其他面板加进来,一键打开。",
+   },
+   actions: {
+     action: "操作",
+@@ -136,6 +274,13 @@ export default {
+     disable: "禁用",
+     close: "关闭",
+     restartApp: "重启面板",
++    updatePanel: "更新到",
++    updateConfirm: "更新会下载最新版本并重启面板,大约 1-2 分钟。期间订阅和节点不受影响。确定继续吗?",
++    updating: "正在更新…",
++    updateWaiting: "正在更新到 {v}:面板会下载新版本并自行重启,大约 1-2 分钟。好了会自动刷新,不用再点。",
++    updateDone: "已更新到 {v},正在刷新…",
++    updateSlow: "5 分钟了面板还没以新版本回来。先刷新页面看看;还不行就 SSH 上去执行 s-ui,在菜单里选更新,能看到具体卡在哪一步。",
++    updateStarted: "更新已开始,面板会自行重启。约 1-2 分钟后手动刷新页面即可。",
+     restartSb: "重启 Singbox",
+   },
+   login: {
+@@ -147,6 +292,9 @@ export default {
+   },
+   menu: {
+     logout: "退出登录",
++    site: "站长博客",
++    youtube: "YouTube 频道",
++    vps: "机器推荐",
+   },
+   admin: {
+     changeCred: "更改凭据",
+@@ -407,6 +555,9 @@ export default {
+     port: "服务器端口",
+     addUrlTest: "添加 URLTest",
+     delay: "延迟",
++    inUse: "{tag} 没删:它还被这些地方用着:{where}。删了这些地方就指向一个不存在的出站,内核可能直接起不来。先把这些引用去掉,再删它。",
++    epInUse: "节点(endpoint){tag} 没删:它还被这些地方用着:{where}。删了这些地方就指向一个不存在的节点,内核可能直接起不来。先把这些引用去掉,再删它。",
++    checkFail: "{tag} 没删:没能查清它是否还被别处用着。刷新页面再试一次。",
+   },
+   rule: {
+     add: "添加规则",
+diff --git a/src/locales/zhtw.ts b/src/locales/zhtw.ts
+index 88ab1d7..b43da67 100644
+--- a/src/locales/zhtw.ts
++++ b/src/locales/zhtw.ts
+@@ -26,6 +26,107 @@ export default {
+   count: "計數",
+   template: "模板",
+   editor: "編輯器",
++  tmsBanner: {
++    text: "推薦使用 TMS 用戶端管理：常用功能（一鍵架設、建立協定、建立中轉、改連接埠、解除安裝、測延遲）都在用戶端裡，更省事。",
++    link: "下載 TMS 用戶端",
++  },
++  quickTemplate: {
++    btn: "一鍵新增",
++    title: "一鍵協定範本",
++    pick: "範本",
++    sni: "偽裝網域（SNI）",
++    sniHint: "用作偽裝的網域（Reality 交握目標／自簽憑證網域）",
++    create: "建立",
++    clearAll: "清空全部",
++    clearAllConfirm: "刪除全部入站（及其專屬用戶端）？此操作無法復原。",
++    all: "★ 全部協定",
++    allDesc: "一次建立全部 {n} 個協定，共用一個用戶端（一個身分、所有協定）。連接埠自動分配。建立完成後彈出含全部連結的 QR Code。",
++    vlessReality: "VLESS + Reality (Vision)",
++    vlessRealityDesc: "推薦。無需憑證——透過 Reality 借用真實網站的 TLS。一鍵建好入站、Reality 金鑰對和第一個用戶端。",
++    shadowsocks: "Shadowsocks 2022",
++    shadowsocksDesc: "Shadowsocks 2022（blake3-aes-256-gcm）。無需憑證，簡單穩定。",
++    hysteria2: "Hysteria2（自簽憑證）",
++    hysteria2Desc: "Hysteria2（基於 QUIC），自動產生自簽憑證，在網路品質差／高延遲時表現好；已自動讓用戶端信任自簽憑證（insecure）。",
++    tuic: "TUIC（自簽憑證）",
++    tuicDesc: "TUIC v5（基於 QUIC），自動自簽憑證，行動網路／網路品質差時速度快；已自動讓用戶端信任憑證（insecure）。",
++    trojan: "Trojan（自簽憑證）",
++    trojanDesc: "Trojan over TLS，自動自簽憑證，用戶端支援廣泛；已自動讓用戶端信任憑證（insecure）。",
++    vmess: "VMess（自簽憑證）",
++    vmessDesc: "VMess over TLS，自動自簽憑證，用戶端相容性最好；已自動讓用戶端信任憑證（insecure）。",
++    anytls: "AnyTLS（自簽憑證）",
++    anytlsDesc: "AnyTLS，自動自簽憑證，較新的協定需較新的用戶端；已自動讓用戶端信任憑證（insecure）。",
++    success: "範本建立成功",
++    failName: "入站標籤或用戶端名稱已存在，請重試",
++  },
++  relay: {
++    btn: "新增中轉",
++    title: "新增中轉",
++    desc: "新增一條經落地連外的中轉。貼上落地節點的分享連結；預設會新建一個專用入口，原有節點不受影響。",
++    link: "落地節點分享連結",
++    linkHint: "vless:// vmess:// trojan:// ss:// hysteria2:// tuic:// … 或 socks5  IP:PORT:USER:PASS",
++    name: "中轉名稱（選填）",
++    entry: "入口入站",
++    entryHint: "只有選中的入站（節點）會經此落地轉發；它們的所有使用者都會改從落地連外。",
++    create: "建立中轉",
++    convertFail: "無法解析分享連結",
++    success: "中轉已建立",
++    successButTest: "中轉已建立，但落地測試未通過——請檢查連結，或到「出站管理」重新測試",
++    testOk: "落地連線正常",
++    testFail: "落地測試失敗",
++    empty: "還沒有中轉。點「新增中轉」建立一個。",
++    delConfirm: "刪除此中轉（它的路由規則＋落地出站）？",
++    clearAllConfirm: "刪除全部中轉（路由規則＋落地出站）？此操作無法復原。",
++    entryTaken: "所選入站已被其他中轉占用。sing-box 只認第一條符合的規則，這條新中轉對它們不會生效：",
++    entryTakenBy: "（已轉發到 {owner}）",
++    shadowedBy: "{inbound} → 實際仍從 {owner} 出去",
++    shadowedAll: "此中轉未生效：入口入站都已被上面的中轉占用。請換一個入站（一個落地對應一個入站）。",
++    shadowedSome: "此中轉部分未生效：以下入口入站已被上面的中轉占用：",
++    modeNew: "新建一個專用入口（推薦）—— 原有節點不受影響",
++    modeExisting: "用既有節點當入口（進階）—— 該節點的所有使用者都改從落地連外",
++    entryProto: "入口協定",
++    newUser: "為這條中轉建立一個使用者",
++    newUserHint: "建立後直接給出連結；留空則只開通給右邊選的既有使用者",
++    alsoUsers: "同時開通給既有使用者（選填）",
++    alsoUsersHint: "選中的使用者會多一條走落地的連結，原有連結不變",
++    newNote: "會新建一個入站（新連接埠、新連結）專門走這個落地。原有節點、原有連結都不變，照常直連。",
++    existingWarnTitle: "注意：選中的節點會整個改從落地連外，不再是本機 IP",
++    existingWarnLine: "「{inbound}」—— 正在使用它的 {n} 個使用者都會受影響",
++    existingWarnHint: "如果只想「原有的照用、另外多一條走落地的」，請選上面的「新建一個專用入口」。",
++    existingAck: "我了解，這些節點的使用者都改走落地",
++    existingNeedAck: "請先勾選確認：選中節點的所有使用者都會改從落地連外",
++    newLinks: "這條中轉的連結（給使用者匯入）：",
++    portUsed: "這個連接埠已被其他入站占用，請換一個",
++    needUser: "請填寫新使用者名稱，或至少選一個既有使用者",
++    entryFail: "建立中轉入口失敗，已撤回落地出站",
++    sharedEntry: "「{inbound}」是原有的一般節點，它的 {n} 個使用者現在都從 {out} 連外",
++    stageLanding: "正在新增落地出站…",
++    stageEntry: "正在新建專用入口和使用者…",
++    stageRoute: "正在寫入路由並重新啟動核心…",
++    stageTest: "正在測試落地連線（最長 15 秒）…",
++    outboundFail: "落地出站沒有儲存成功，沒有做任何變更。請查看右下角的錯誤原因。",
++    routeFail: "路由沒有寫入，這次建立的落地和入口已全部撤回，沒有做任何變更。請查看右下角的錯誤原因後再試。",
++    delUnknown: "移除路由時與面板失去連線，其他項目都沒有刪除。請重新整理頁面後再試一次。",
++    delNotSaved: "移除路由沒有儲存成功，落地出站和入口都沒有刪除。請重新整理頁面後再試一次（右下角如有錯誤訊息可先查看原因）。",
++    outboundKept: "中轉已刪除；落地出站 {out} 仍被以下位置使用：{where}，因此保留未刪。請先移除這些引用，再到「出站管理」刪除它。",
++    outboundCheckFail: "中轉已刪除；無法確認落地出站 {out} 是否仍被其他地方使用，因此保留未刪。請重新整理頁面，確認不再使用後再到「出站管理」刪除它。",
++    outboundDelFail: "落地出站 {out} 沒有刪除成功，請到「出站管理」手動刪除。",
++    routeUnknown: "寫入路由時與面板失去連線，無法確定是否已儲存，因此沒有撤回任何項目。請重新整理「中轉管理」頁面：列表中有這條中轉即表示已建立；若沒有，請刪除剛建立的落地出站以及 relay-in- 開頭的入站。",
++    routeUnknownExisting: "寫入路由時與面板失去連線，無法確定是否已儲存，因此沒有撤回任何項目。請重新整理「中轉管理」頁面：列表中有這條中轉即表示已建立；若沒有，請刪除剛建立的落地出站（原有節點未變動）。",
++    exitVia: "出口 → {out}",
++  },
++  exportLinks: {
++    btn: "匯出",
++    title: "匯出連結",
++    desc: "所有用戶端的分享連結，每行一條。v2rayN：伺服器 → 從剪貼簿匯入大量 URL（Ctrl+V）。",
++    copy: "複製全部",
++    empty: "沒有可匯出的連結",
++    plain: "明文",
++    base64: "Base64",
++    base64Hint: "Base64（訂閱內容格式）——給只接受整包編碼的工具使用。",
++    subTab: "訂閱",
++    linksTab: "全部連結",
++    subDesc: "把訂閱連結加入用戶端（v2rayN／小火箭）一次，它會拉取該用戶端的全部協定並自動更新。",
++  },
+   error: {
+     dplData: "重複數據",
+     core: "Sing-Box 錯誤",
+@@ -36,10 +137,21 @@ export default {
+     dark: "暗黑",
+     system: "系統",
+   },
++  skin: {
++    title: "外觀",
++    aurora: "極光",
++    mesh: "流光網格",
++    deepsea: "深海",
++    sunrise: "晨曦",
++    cyber: "賽博霓虹",
++    mint: "薄荷青",
++  },
+   pages: {
+     login: "登錄",
+     home: "主頁",
+     inbounds: "入站管理",
++    relay: "中轉管理",
++    servers: "伺服器管理",
+     outbounds: "出站管理",
+     services: "服務管理",
+     endpoints: "端點管理",
+@@ -115,6 +227,32 @@ export default {
+     headers: "方法",
+     key: "鑰匙",
+     value: "價值",
++    server: "伺服器",
++  },
++  server: {
++    add: "新增伺服器",
++    name: "名稱",
++    url: "面板網址",
++    urlHint: "完整面板網址，例如 http://1.2.3.4:2095/path/",
++    username: "使用者名稱",
++    password: "密碼",
++    token: "API 權杖",
++    tokenHint: "遠端 APIv2 權杖，用於集中管理——在那台伺服器上產生（它必須執行本 s-ui 改版）。",
++    local: "本機",
++    deployTo: "部署到",
++    manage: "管理",
++    managing: "正在管理",
++    test: "測試",
++    testing: "測試中…",
++    online: "線上",
++    offline: "離線",
++    wipeNodes: "同時清空該伺服器上的全部節點（無法復原）",
++    remark: "備註",
++    open: "開啟",
++    openAll: "全部開啟",
++    copyPw: "複製密碼",
++    pwCopied: "面板已開啟，密碼已複製，貼上即可登入",
++    empty: "還沒有伺服器。把你的其他面板加進來，一鍵開啟。",
+   },
+   actions: {
+     action: "操作",
+@@ -136,6 +274,13 @@ export default {
+     disable: "禁用",
+     close: "關閉",
+     restartApp: "重啟面板",
++    updatePanel: "更新到",
++    updateConfirm: "更新會下載最新版本並重新啟動面板，大約 1-2 分鐘。期間訂閱和節點不受影響。確定要繼續嗎？",
++    updating: "正在更新…",
++    updateWaiting: "正在更新到 {v}：面板會下載新版本並自行重新啟動，大約 1-2 分鐘。完成後會自動重新整理，不用再點。",
++    updateDone: "已更新到 {v}，正在重新整理…",
++    updateSlow: "已經 5 分鐘了，面板還沒以新版本回來。請先重新整理頁面看看；仍然不行就 SSH 登入後執行 s-ui，在選單裡選更新，就能看到具體卡在哪一步。",
++    updateStarted: "更新已開始，面板會自行重新啟動。約 1-2 分鐘後手動重新整理頁面即可。",
+     restartSb: "重啟 Singbox",
+   },
+   login: {
+@@ -147,6 +292,9 @@ export default {
+   },
+   menu: {
+     logout: "退出登錄",
++    site: "站長部落格",
++    youtube: "YouTube 頻道",
++    vps: "主機推薦",
+   },
+   admin: {
+     changeCred: "更改憑據",
+@@ -407,6 +555,9 @@ export default {
+     port: "伺服器端口",
+     addUrlTest: "新增 URLTest",
+     delay: "延遲",
++    inUse: "{tag} 沒有刪除：它仍被以下位置使用：{where}。刪除後這些位置會指向不存在的出站，核心可能無法啟動。請先移除這些引用，再刪除它。",
++    epInUse: "端點 {tag} 沒有刪除：它仍被以下位置使用：{where}。刪除後這些位置會指向不存在的端點，核心可能無法啟動。請先移除這些引用，再刪除它。",
++    checkFail: "{tag} 沒有刪除：無法確認它是否仍被其他地方使用。請重新整理頁面後再試一次。",
+   },
+   rule: {
+     add: "添加規則",
+diff --git a/src/main.ts b/src/main.ts
+index 9af2edb..91161ec 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -19,6 +19,10 @@ import store from './store'
+ // Plugins
+ import { registerPlugins } from '@/plugins'
+ 
++// Gradient skins
++import '@/styles/skins.css'
++import { savedSkin, applySkinAttr } from '@/plugins/skins'
++
+ // Locale
+ import { i18n } from '@/locales'
+ import Vue3PersianDatetimePicker from 'vue3-persian-datetime-picker'
+@@ -41,6 +45,9 @@ const notivue = createNotivue({
+ 
+ const loading = ref(false)
+ 
++// Paint the saved gradient skin onto <html> before the app mounts.
++applySkinAttr(savedSkin().id)
++
+ const app = createApp(App)
+ app.provide('loading', loading)
+ 
+diff --git a/src/plugins/httputil.ts b/src/plugins/httputil.ts
+index a823c1c..3b7c9a4 100644
+--- a/src/plugins/httputil.ts
++++ b/src/plugins/httputil.ts
+@@ -9,10 +9,22 @@ export interface Msg {
+   obj: any | null
+ }
+ 
++// While the panel updates it restarts, and every poll (status, onlines…) fails
++// with 503 / network errors for a minute or two. Those are expected — don't pop
++// a red toast for each one. Business errors (success:false with a message from
++// the backend) still show.
++let quietUntil = 0
++export function quietNetworkErrors(ms: number) {
++  quietUntil = ms > 0 ? Date.now() + ms : 0
++}
++
+ function _handleMsg(msg: any): void {
+   if (!isMsg(msg)) {
+     return
+   }
++  if (!msg.success && Date.now() < quietUntil && /AxiosError|Network Error|status code 50\d/.test(String(msg.msg))) {
++    return
++  }
+   if(msg.msg){
+     if (!msg.success && msg.msg == "Invalid login") {
+       push.error({
+@@ -60,11 +72,48 @@ function isMsg(obj: any): obj is Msg {
+   return Object.hasOwn(obj,'success') && Object.hasOwn(obj,'msg') && Object.hasOwn(obj, 'obj')
+ }
+   
++// Currently managed remote server id ('' = this local panel). When set, API
++// calls carry X-Remote-Server so the backend forwards them to that server's
++// APIv2 (the central-management proxy).
++let currentRemote = ''
++export function setRemoteServer(id: string | number | null) {
++  currentRemote = id ? String(id) : ''
++}
++export function getRemoteServer(): string {
++  return currentRemote
++}
++
++// After saving the config the panel restarts the core once it has been idle
++// for a moment. When the panel is opened through a node of this very server,
++// whatever request is in flight at that moment is cut — the backend can't see
++// requests still on their way. So wait until the panel says the restart is done
++// before sending anything else. Polls are silent (no toasts): the one in flight
++// during the restart is expected to fail. Gives up after maxMs and carries on;
++// a panel without this status key (older backend) answers with no `restart`
++// and we return at once.
++export async function waitCoreRestart(maxMs = 15000): Promise<void> {
++  const end = Date.now() + maxMs
++  while (Date.now() < end) {
++    try {
++      const config: any = { params: { r: 'restart' }, timeout: 3000 }
++      if (currentRemote) config.headers = { 'X-Remote-Server': currentRemote }
++      const resp = await api.get('api/status', config)
++      if (resp.data?.obj?.restart?.pending !== true) return
++    } catch (e) {
++      // cut by the restart, or timed out: keep polling
++    }
++    // >= the panel's idle window (0.3s), so polling itself doesn't hold the restart off
++    await new Promise((r) => setTimeout(r, 500))
++  }
++}
++
+ const HttpUtils = {
+   async get(url: string, data: object = {}, options: any[] = []): Promise<Msg> {
+     let msg: Msg
+     try {
+-        const resp = await api.get(url, { params: data, ...options })
++        const config: any = { params: data, ...options }
++        if (currentRemote) config.headers = { ...(config.headers || {}), 'X-Remote-Server': currentRemote }
++        const resp = await api.get(url, config)
+         msg = _respToMsg(resp)
+     } catch (e: any) {
+         msg = { success: false, msg: e.toString(), obj: null }
+@@ -75,7 +124,9 @@ const HttpUtils = {
+   async post(url: string, data: object | null, options: any = undefined): Promise<Msg> {
+     let msg: Msg
+     try {
+-        const resp = await api.post(url, data, options)
++        const config: any = { ...(options || {}) }
++        if (currentRemote) config.headers = { ...(config.headers || {}), 'X-Remote-Server': currentRemote }
++        const resp = await api.post(url, data, config)
+         msg = _respToMsg(resp)
+     } catch (e: any) {
+         msg = { success: false, msg: e.toString(), obj: null }
+diff --git a/src/plugins/outboundDelete.ts b/src/plugins/outboundDelete.ts
+new file mode 100644
+index 0000000..a01c40e
+--- /dev/null
++++ b/src/plugins/outboundDelete.ts
+@@ -0,0 +1,69 @@
++// Delete outbounds / endpoints only when nothing references them any more.
++// A dangling reference is not harmless: a DNS server, an enabled NTP, a selector,
++// a rule set or another outbound pointing at a deleted tag makes sing-box refuse to start,
++// taking every node on the server down. Used by the Relay page and by the
++// Outbounds / Endpoints pages. (Frontend check only — the backend still lets an
++// outbound be deleted, as upstream does.)
++import Data from '@/store/modules/data'
++import HttpUtils from '@/plugins/httputil'
++import { outboundUsers } from '@/plugins/relayUtil'
++
++// Everything outboundUsers needs. The inbound list in Data() has no options, so
++// the shadowtls ones (whose handshake can dial through an outbound) are read in
++// full. null = couldn't read them, so nothing can be confirmed unused.
++async function loadSources() {
++  const d = Data()
++  const ids = (d.inbounds || []).filter((i: any) => i.type === 'shadowtls').map((i: any) => i.id)
++  let full: any[] = []
++  if (ids.length > 0) {
++    const msg = await HttpUtils.get('api/inbounds', { id: ids.join(',') })
++    if (!msg.success) return null
++    full = msg.obj?.inbounds ?? []
++  }
++  // keep every inbound (tls_id is needed to know which TLS settings are in use)
++  const inbounds = (d.inbounds || []).map((i: any) => full.find((f: any) => f.id === i.id) ?? i)
++  return () => ({
++    config: Data().config, outbounds: Data().outbounds, endpoints: Data().endpoints,
++    services: Data().services, tlsConfigs: Data().tlsConfigs, inbounds,
++  })
++}
++
++export interface DeleteResult {
++  deleted: string[]
++  kept: Record<string, string[]>  // tag -> where it is still used (as of the end)
++  failed: string[]                // the delete request itself failed (already shown as an error)
++  unchecked: boolean              // couldn't check references: nothing was deleted
++}
++
++// Delete `tags` (all outbounds, or all endpoints). One may reference another in
++// the same batch (landB.detour = land): passes repeat until one deletes nothing
++// new, so referrers go first and their targets follow. What is reported as
++// kept is re-checked at the end.
++export async function deleteUnused(object: 'outbounds' | 'endpoints', tags: string[]): Promise<DeleteResult> {
++  const res: DeleteResult = { deleted: [], kept: {}, failed: [], unchecked: false }
++  let pending = [...new Set(tags)]
++  const sources = await loadSources()
++  if (!sources) {
++    res.unchecked = true
++    return res
++  }
++  const exists = (t: string) => ((object === 'outbounds' ? Data().outbounds : Data().endpoints) || []).some((o: any) => o.tag === t)
++  // gone already (e.g. deleted elsewhere): nothing to do
++  pending = pending.filter(exists)
++  let progress = true
++  while (progress && pending.length > 0) {
++    progress = false
++    for (const tag of [...pending]) {
++      if (outboundUsers(tag, sources()).length > 0) continue
++      pending = pending.filter((t) => t !== tag)
++      if (await Data().save(object, 'del', tag)) {
++        res.deleted.push(tag)
++        progress = true
++      } else {
++        res.failed.push(tag)
++      }
++    }
++  }
++  for (const tag of pending) res.kept[tag] = outboundUsers(tag, sources())
++  return res
++}
+diff --git a/src/plugins/relayEntry.ts b/src/plugins/relayEntry.ts
+new file mode 100644
+index 0000000..ad2383a
+--- /dev/null
++++ b/src/plugins/relayEntry.ts
+@@ -0,0 +1,176 @@
++// Build a DEDICATED entry inbound for a relay.
++//
++// Why: the relay route rule redirects ALL traffic of its entry inbound to the
++// landing. Reusing an existing node as the entry silently moves every user of
++// that node to the landing IP ("I added a Mexico relay and my old VLESS became
++// Mexico too"). A fresh inbound per relay leaves existing nodes untouched —
++// the same thing the 3x-ui relay wizard does.
++//
++// Same building blocks as QuickTemplate.vue (kept separate on purpose so the
++// one-click node templates are not touched by relay changes).
++import Data from '@/store/modules/data'
++import HttpUtils, { waitCoreRestart } from '@/plugins/httputil'
++import RandomUtil from '@/plugins/randomUtil'
++import { createInbound } from '@/types/inbounds'
++import { randomConfigs } from '@/types/clients'
++
++// Tag prefix of wizard-made entries. Relay.vue relies on it to tell a dedicated
++// entry (safe to delete together with the relay) from a shared, pre-existing node.
++export const ENTRY_PREFIX = 'relay-in-'
++// Client.desc marker of the user the wizard created for one relay.
++export const relayClientDesc = (outboundTag: string) => 'relay:' + outboundTag
++
++export const ENTRY_PROTOCOLS = ['vless-reality', 'hysteria2', 'tuic', 'trojan', 'anytls']
++
++async function genReality(): Promise<{ priv: string, pub: string } | null> {
++  const kp = await HttpUtils.get('api/keypairs', { k: 'reality' })
++  if (!kp.success) return null
++  let priv = '', pub = ''
++  kp.obj.forEach((line: string) => {
++    if (line.startsWith('PrivateKey')) priv = line.substring(12)
++    if (line.startsWith('PublicKey')) pub = line.substring(11)
++  })
++  return (priv && pub) ? { priv, pub } : null
++}
++
++async function genSelfSigned(sni: string): Promise<{ cert: string[], key: string[] } | null> {
++  const msg = await HttpUtils.get('api/keypairs', { k: 'tls', o: sni || "''" })
++  if (!msg.success || !msg.obj || msg.obj.length === 0) return null
++  const key: string[] = [], cert: string[] = []
++  let inKey = false, inCert = false
++  msg.obj.forEach((line: string) => {
++    if (line === '-----BEGIN PRIVATE KEY-----') { inKey = true; inCert = false; key.push(line) }
++    else if (line === '-----END PRIVATE KEY-----') { inKey = false; key.push(line) }
++    else if (line === '-----BEGIN CERTIFICATE-----') { inCert = true; inKey = false; cert.push(line) }
++    else if (line === '-----END CERTIFICATE-----') { inCert = false; cert.push(line) }
++    else if (inKey) key.push(line)
++    else if (inCert) cert.push(line)
++  })
++  return (key.length && cert.length) ? { cert, key } : null
++}
++
++async function saveTls(tlsObj: any): Promise<number | null> {
++  if (!await Data().save('tls', 'new', tlsObj)) return null
++  return Data().tlsConfigs.find((t: any) => t.name === tlsObj.name)?.id ?? null
++}
++
++export const freePort = (): number => {
++  const used = new Set<number>((Data().inbounds || []).map((i: any) => i.listen_port))
++  let p = 0
++  do { p = RandomUtil.randomIntRange(10000, 60000) } while (used.has(p))
++  return p
++}
++
++export const uniqueClientName = (base: string): string => {
++  const names = new Set<string>((Data().clients || []).map((c: any) => c.name))
++  let name = base, n = 1
++  while (names.has(name)) name = base + '-' + (n++)
++  return name
++}
++
++// Creates TLS (if needed) + inbound, attaching existing users `initUsers`.
++// Returns the new inbound's tag, or throws with a short reason. On failure the
++// TLS it created is removed again, so nothing half-made is left behind.
++export async function createEntryInbound(proto: string, port: number, sni: string, outboundTag: string, initUsers: number[]): Promise<string> {
++  const tag = ENTRY_PREFIX + outboundTag
++  if ((Data().inbounds || []).some((i: any) => i.tag === tag)) throw new Error('tag ' + tag)
++  let tlsObj: any
++  let type = proto
++  if (proto === 'vless-reality') {
++    type = 'vless'
++    const kp = await genReality()
++    if (!kp) throw new Error('keypair')
++    const sid = RandomUtil.randomShortId().find((s: string) => s.length >= 2) || 'a1b2c3d4'
++    tlsObj = {
++      id: 0,
++      name: tag + '-' + RandomUtil.randomLowerAndNum(4),
++      server: {
++        enabled: true,
++        server_name: sni,
++        reality: { enabled: true, handshake: { server: sni, server_port: 443 }, private_key: kp.priv, short_id: [sid] },
++      },
++      client: {
++        reality: { enabled: true, public_key: kp.pub, short_id: sid },
++        utls: { enabled: true, fingerprint: 'chrome' },
++      },
++    }
++  } else {
++    const ss = await genSelfSigned(sni)
++    if (!ss) throw new Error('cert')
++    const server: any = { enabled: true, server_name: sni, certificate: ss.cert, key: ss.key }
++    // TUIC needs an ALPN or the handshake fails (see QuickTemplate.vue)
++    if (proto === 'tuic') server.alpn = ['h3']
++    tlsObj = { id: 0, name: tag + '-' + RandomUtil.randomLowerAndNum(4), server, client: { enabled: true, insecure: true, server_name: sni } }
++  }
++  const tlsId = await saveTls(tlsObj)
++  if (!tlsId) throw new Error('TLS')
++  const inbound: any = createInbound(type, { id: 0, tag, listen: '::', listen_port: port, tls_id: tlsId })
++  inbound.addrs = []
++  inbound.out_json = {}
++  if (!await Data().save('inbounds', 'new', inbound, initUsers.length ? initUsers : undefined)) {
++    await Data().save('tls', 'del', tlsId)
++    throw new Error('inbound')
++  }
++  return tag
++}
++
++// A user just for this relay, on the new entry only. Returns its id.
++export async function createRelayClient(name: string, inboundTag: string, outboundTag: string): Promise<number | null> {
++  const ib = (Data().inbounds || []).find((i: any) => i.tag === inboundTag)
++  if (!ib) return null
++  const client = {
++    enable: true, name, config: randomConfigs(name), inbounds: [ib.id], links: [],
++    volume: 0, expiry: 0, up: 0, down: 0, desc: relayClientDesc(outboundTag), group: '',
++  }
++  if (!await Data().save('clients', 'new', client)) return null
++  return (Data().clients || []).find((c: any) => c.name === name)?.id ?? null
++}
++
++// Undo a dedicated entry: the inbound, its TLS, and the relay's own user if it
++// is left with no inbounds. Users that were merely attached keep existing.
++export async function removeEntry(inboundTag: string, outboundTag: string) {
++  if (!inboundTag.startsWith(ENTRY_PREFIX)) return
++  const ib = (Data().inbounds || []).find((i: any) => i.tag === inboundTag)
++  if (!ib) return
++  const tlsId = ib.tls_id
++  await Data().save('inbounds', 'del', inboundTag)
++  if (tlsId && !(Data().inbounds || []).some((i: any) => i.tls_id === tlsId)) await Data().save('tls', 'del', tlsId)
++  for (const c of (Data().clients || []).filter((c: any) => c.desc === relayClientDesc(outboundTag))) {
++    if (!c.inbounds || c.inbounds.length === 0) await Data().save('clients', 'del', c.id)
++  }
++}
++
++const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
++
++// Save the config (this restarts the core) and tell for sure whether it landed.
++// When the panel is opened through a node of this very server, the restart can
++// cut the reply: an error does NOT mean the config wasn't saved. Undoing things
++// on a false "failed" left a route pointing at a deleted outbound — every
++// connection it matched then failed with "outbound not found". So on error,
++// re-read the config from the panel (no `lu`: with it fields are omitted) and
++// let `landed(config)` decide.
++// 'unknown' = couldn't read the panel back; callers must not undo anything.
++export async function saveConfigChecked(config: any, landed: (cfg: any) => boolean): Promise<'saved' | 'not-saved' | 'unknown'> {
++  // A reply cut mid-way can also leave the request hanging forever (no axios
++  // timeout) — the "writing the route…" spinner never ends. Give up waiting
++  // after 20s and check the panel instead.
++  // (on success Data().save already waited for the core restart to finish)
++  const ok = await Promise.race([Data().save('config', 'set', config), sleep(20000).then(() => false)])
++  if (ok) return landed(config) ? 'saved' : 'not-saved'
++  // Let the pending restart finish first, or the re-reads below get cut too.
++  await waitCoreRestart()
++  for (let i = 0; i < 4; i++) {
++    await sleep(1500)
++    const msg = await HttpUtils.get('api/load')
++    if (msg.success && msg.obj?.config) {
++      Data().setNewData(msg.obj)
++      return landed(msg.obj.config) ? 'saved' : 'not-saved'
++    }
++  }
++  return 'unknown'
++}
++
++// Does the config route these entry inbounds to this landing outbound?
++export const hasRelayRule = (cfg: any, entries: string[], outboundTag: string) =>
++  (cfg?.route?.rules || []).some((r: any) => r.outbound === outboundTag && r.action === 'route' &&
++    entries.every((e) => ([] as string[]).concat(r.inbound || []).includes(e)))
+diff --git a/src/plugins/relayUtil.ts b/src/plugins/relayUtil.ts
+new file mode 100644
+index 0000000..1692c71
+--- /dev/null
++++ b/src/plugins/relayUtil.ts
+@@ -0,0 +1,96 @@
++// sing-box route rules are first-match: once an inbound is claimed by an
++// earlier rule that matches on the inbound alone, any later relay for the same
++// inbound never fires — every node on it exits through the first landing
++// (the "three relays, same landing IP" report). These helpers surface that.
++
++// A rule that matches purely on inbound (no domain/ip/etc. conditions) and
++// routes it somewhere — i.e. it captures ALL traffic of those inbounds.
++const isInboundOnlyRoute = (rule: any): boolean =>
++  !!rule && rule.action === 'route' && !!rule.outbound && !!rule.inbound &&
++  Object.keys(rule).every((k) => ['inbound', 'action', 'outbound'].includes(k))
++
++const toArr = (v: any): string[] => (Array.isArray(v) ? v : [v])
++
++// inbound tag -> outbound tag of the FIRST rule that captures it.
++export const inboundOwners = (rules: any[]): Record<string, string> => {
++  const owners: Record<string, string> = {}
++  for (const rule of rules || []) {
++    if (!isInboundOnlyRoute(rule)) continue
++    for (const t of toArr(rule.inbound)) if (!(t in owners)) owners[t] = rule.outbound
++  }
++  return owners
++}
++
++// For the rule at `index`: its inbounds that an earlier rule already captured,
++// as { inbound tag: earlier outbound tag }.
++export const shadowedInbounds = (rules: any[], index: number): Record<string, string> => {
++  const owners = inboundOwners((rules || []).slice(0, index))
++  const res: Record<string, string> = {}
++  const self = rules[index]?.outbound
++  for (const t of toArr(rules[index]?.inbound)) if (t in owners && owners[t] !== self) res[t] = owners[t]
++  return res
++}
++
++// Everything in this panel's config model that can name an outbound tag, and
++// still names `tag`. Deleting the outbound would leave these dangling. Most of
++// them make sing-box 1.13 refuse to start at all — the core goes down for every
++// node (DNS servers, an enabled NTP, selector / urltest members, rule-set
++// download_detour, another outbound's or endpoint's detour, a reality / shadowtls
++// handshake detour); a route rule pointing at it fails every connection it
++// matches ("outbound not found"); a dangling clash UI detour only makes the UI
++// download fail.
++// `inbounds` must be FULL inbounds (api/inbounds?id=...); the list in Data()
++// only carries tag/listen. Returns readable places ([] = nothing uses it).
++const list = (v: any): any[] => (v == null ? [] : Array.isArray(v) ? v : [v])
++export const outboundUsers = (tag: string, src: {
++  config?: any, outbounds?: any[], endpoints?: any[], inbounds?: any[], services?: any[], tlsConfigs?: any[],
++}): string[] => {
++  const res: string[] = []
++  const cfg = src.config || {}
++  list(cfg.route?.rules).forEach((rule: any, i: number) => {
++    // a legacy rule with no `action` ({outbound: X}) routes to X too; `bypass`
++    // takes an outbound as well, and the `direct` action can dial via a detour
++    const routes = ['route', 'bypass', undefined, ''].includes(rule?.action) && rule?.outbound === tag
++    if (routes || (rule?.action === 'direct' && rule?.detour === tag)) res.push(`route.rules #${i + 1}`)
++  })
++  if (cfg.route?.final === tag) res.push('route.final')
++  for (const rs of list(cfg.route?.rule_set)) {
++    if (rs?.download_detour === tag) res.push(`route.rule_set "${rs.tag}" → download_detour`)
++  }
++  for (const s of list(cfg.dns?.servers)) {
++    if (s?.detour === tag) res.push(`dns.servers "${s.tag}" → detour`)
++  }
++  // sing-box only builds NTP when it is enabled; a detour left in a disabled one is unused
++  if (cfg.ntp?.enabled === true && cfg.ntp.detour === tag) res.push('ntp → detour')
++  // the clash UI is only downloaded with both external_controller and external_ui set
++  const ca = cfg.experimental?.clash_api
++  if (ca?.external_controller && ca?.external_ui && ca.external_ui_download_detour === tag) {
++    res.push('experimental.clash_api → external_ui_download_detour')
++  }
++  for (const o of list(src.outbounds)) {
++    if (!o || o.tag === tag) continue
++    // selector / urltest members and the selector's default
++    if (o.detour === tag || list(o.outbounds).includes(tag) || o.default === tag) res.push(`outbound "${o.tag}"`)
++  }
++  for (const e of list(src.endpoints)) {
++    if (e && e.tag !== tag && e.detour === tag) res.push(`endpoint "${e.tag}"`)
++  }
++  for (const ib of list(src.inbounds)) {
++    // shadowtls: the handshake server is dialed through an outbound
++    const hs = [ib?.handshake, ...Object.values(ib?.handshake_for_server_name || {}), ib?.tls?.reality?.handshake]
++    if (hs.some((h: any) => h?.detour === tag)) res.push(`inbound "${ib.tag}"`)
++  }
++  for (const s of list(src.services)) {
++    // ocm / ccm: detour; derp: verify_client_url[] and mesh_with[] dial fields
++    const dials = [s, ...list(s?.verify_client_url), ...list(s?.mesh_with)]
++    if (dials.some((d: any) => d && typeof d === 'object' && d.detour === tag)) res.push(`service "${s.tag}"`)
++  }
++  // TLS settings live in their own table; a reality server dials its handshake
++  // target, optionally through an outbound. Only those an inbound / service uses
++  // reach the core.
++  const usedTls = new Set([...list(src.inbounds), ...list(src.services)].map((x: any) => x?.tls_id).filter((id: any) => id))
++  for (const t of list(src.tlsConfigs)) {
++    if (usedTls.has(t?.id) && t?.server?.reality?.handshake?.detour === tag) res.push(`tls "${t.name}"`)
++  }
++  return res
++}
+diff --git a/src/plugins/skins.ts b/src/plugins/skins.ts
+new file mode 100644
+index 0000000..2d2f1a1
+--- /dev/null
++++ b/src/plugins/skins.ts
+@@ -0,0 +1,34 @@
++/**
++ * 6 gradient "skins". Each bundles a background gradient with the matching
++ * Vuetify base theme (light/dark) so component colours and contrast stay
++ * correct. The gradient + glass CSS lives in styles/skins.css, keyed off the
++ * <html data-skin="..."> attribute this module sets.
++ */
++export type SkinId = 'aurora' | 'mesh' | 'deepsea' | 'sunrise' | 'cyber' | 'mint'
++
++export interface Skin {
++  id: SkinId
++  base: 'light' | 'dark'
++  swatch: string // small gradient used as the menu preview chip
++}
++
++export const SKINS: Skin[] = [
++  { id: 'aurora', base: 'dark', swatch: 'linear-gradient(135deg,#302b63,#a855f7)' },
++  { id: 'mesh', base: 'light', swatch: 'linear-gradient(135deg,#c2e9fb,#fbc2eb)' },
++  { id: 'deepsea', base: 'dark', swatch: 'linear-gradient(135deg,#0e3a5f,#38bdf8)' },
++  { id: 'sunrise', base: 'light', swatch: 'linear-gradient(135deg,#ffaa96,#b4a0ff)' },
++  { id: 'cyber', base: 'dark', swatch: 'linear-gradient(135deg,#ec4899,#22d3ee)' },
++  { id: 'mint', base: 'light', swatch: 'linear-gradient(135deg,#a7f3d0,#bae6fd)' },
++]
++
++export const DEFAULT_SKIN: SkinId = 'aurora'
++
++export function savedSkin(): Skin {
++  const id = localStorage.getItem('skin') as SkinId | null
++  return SKINS.find((s) => s.id === id) ?? SKINS[0]
++}
++
++/** Reflect the chosen skin onto <html> so styles/skins.css picks its gradient. */
++export function applySkinAttr(id: SkinId): void {
++  document.documentElement.setAttribute('data-skin', id)
++}
+diff --git a/src/plugins/vuetify.ts b/src/plugins/vuetify.ts
+index 68dda3b..23ff793 100644
+--- a/src/plugins/vuetify.ts
++++ b/src/plugins/vuetify.ts
+@@ -13,6 +13,7 @@ import { fa, en, vi, zhHans, zhHant, ru } from 'vuetify/locale'
+ 
+ // Composables
+ import { createVuetify } from 'vuetify'
++import { savedSkin } from './skins'
+ 
+ // https://vuetifyjs.com/en/introduction/why-vuetify/#feature-guides
+ export default createVuetify({
+@@ -32,7 +33,7 @@ export default createVuetify({
+     },
+   },
+   theme: {
+-    defaultTheme: localStorage.getItem('theme') ?? 'system',
++    defaultTheme: savedSkin().base,
+     themes: {
+       light: {
+         colors: {
+diff --git a/src/router/index.ts b/src/router/index.ts
+index a894f18..0249385 100644
+--- a/src/router/index.ts
++++ b/src/router/index.ts
+@@ -24,6 +24,16 @@ const routes = [
+         name: 'pages.inbounds',
+         component: () => import('@/views/Inbounds.vue'),
+       },
++      {
++        path: '/relay',
++        name: 'pages.relay',
++        component: () => import('@/views/Relay.vue'),
++      },
++      {
++        path: '/servers',
++        name: 'pages.servers',
++        component: () => import('@/views/Servers.vue'),
++      },
+       {
+         path: '/clients',
+         name: 'pages.clients',
+diff --git a/src/store/modules/data.ts b/src/store/modules/data.ts
+index f789f40..6024089 100644
+--- a/src/store/modules/data.ts
++++ b/src/store/modules/data.ts
+@@ -1,4 +1,4 @@
+-import HttpUtils from '@/plugins/httputil'
++import HttpUtils, { setRemoteServer, waitCoreRestart } from '@/plugins/httputil'
+ import { defineStore } from 'pinia'
+ import { push } from 'notivue'
+ import { i18n } from '@/locales'
+@@ -19,9 +19,47 @@ const Data = defineStore('Data', {
+     endpoints: <any[]>[],
+     clients: <any>[],
+     tlsConfigs: <any[]>[],
++    servers: <any[]>[],
++    currentServer: localStorage.getItem('currentServer') ?? '',
+   }),
+   actions: {
++    // The server registry is always local (never proxied to a remote).
++    async loadServers() {
++      const msg = await HttpUtils.get('api/servers')
++      if (msg.success) {
++        this.servers = msg.obj?.servers ?? []
++        // If the server we're managing was removed, fall back to local.
++        if (this.currentServer && !this.servers.some((s: any) => String(s.id) === this.currentServer)) {
++          this.currentServer = ''
++          localStorage.setItem('currentServer', '')
++          setRemoteServer('')
++        }
++      }
++    },
++    // Switch which server the panel manages ('' = this local panel).
++    setCurrentServer(id: string) {
++      id = id ?? ''
++      this.currentServer = id
++      localStorage.setItem('currentServer', id)
++      setRemoteServer(id)
++      // Force a full reload of the newly selected server and drop stale data.
++      this.lastLoad = 0
++      this.config = {}
++      this.inbounds = []
++      this.outbounds = []
++      this.services = []
++      this.endpoints = []
++      this.clients = []
++      this.tlsConfigs = []
++      this.onlines = { inbound: [], outbound: [], user: [] }
++      this.loadData()
++    },
+     async loadData() {
++      // Resolve the registry FIRST (awaited): if the server we're "managing" was
++      // removed, loadServers() drops currentServer back to local, so the api/load
++      // below isn't proxied to a gone remote and 404'd on every poll tick.
++      await this.loadServers()
++      setRemoteServer(this.currentServer)
+       const msg = await HttpUtils.get('api/load', this.lastLoad >0 ? {lu: this.lastLoad} : {} )
+       if(msg.success) {
+         this.onlines = msg.obj.onlines
+@@ -32,10 +70,15 @@ const Data = defineStore('Data', {
+             message: msg.obj.lastLog
+           })
+         }
+-        
++
+         if (msg.obj.config) {
+           this.setNewData(msg.obj)
+         }
++      } else if (this.currentServer && !/cancel/i.test(msg.msg)) {
++        // The remote we're managing is unreachable/gone (a real error, not a
++        // duplicate-request cancel). Stop the interval from looping 404s forever
++        // and fall back to the local panel.
++        this.setCurrentServer('')
+       }
+     },
+     setNewData(data: any) {
+@@ -49,6 +92,7 @@ const Data = defineStore('Data', {
+       if (Object.hasOwn(data, 'services')) this.services = data.services ?? []
+       if (Object.hasOwn(data, 'endpoints')) this.endpoints = data.endpoints ?? []
+       if (Object.hasOwn(data, 'tls')) this.tlsConfigs = data.tls ?? []
++      if (Object.hasOwn(data, 'servers')) this.servers = data.servers ?? []
+     },
+     async loadInbounds(ids: number[]): Promise<Inbound[]> {
+       const options = ids.length > 0 ? {id: ids.join(",")} : {}
+@@ -82,6 +126,8 @@ const Data = defineStore('Data', {
+           message: i18n.global.t('actions.' + action) + " " + i18n.global.t('objects.' + objectName)
+         })
+         this.setNewData(msg.obj)
++        // saving the config restarts the core; don't let our next request be the one it cuts
++        if (object === 'config') await waitCoreRestart()
+       }
+       return msg.success
+     },
+diff --git a/src/styles/skins.css b/src/styles/skins.css
+new file mode 100644
+index 0000000..5c3115e
+--- /dev/null
++++ b/src/styles/skins.css
+@@ -0,0 +1,100 @@
++/**
++ * Gradient skins + glassmorphism, keyed by <html data-skin>.
++ * The base light/dark Vuetify theme (chosen per skin) handles text contrast;
++ * here we only paint the background gradient and frost the chrome / cards.
++ */
++
++/* ---- gradient base (fixed to the viewport so it doesn't scroll) ---- */
++.v-application {
++  background-attachment: fixed !important;
++  background-size: cover !important;
++}
++
++html[data-skin='aurora'] .v-application {
++  background:
++    radial-gradient(at 18% 18%, rgba(99, 102, 241, 0.45), transparent 50%),
++    radial-gradient(at 82% 6%, rgba(16, 185, 129, 0.30), transparent 50%),
++    radial-gradient(at 62% 96%, rgba(168, 85, 247, 0.45), transparent 50%),
++    linear-gradient(135deg, #0f0c29, #302b63 58%, #24243e) !important;
++}
++html[data-skin='deepsea'] .v-application {
++  background:
++    radial-gradient(at 80% 12%, rgba(56, 189, 248, 0.42), transparent 50%),
++    radial-gradient(at 15% 88%, rgba(45, 212, 191, 0.28), transparent 50%),
++    linear-gradient(160deg, #0b1f3a, #0e3a5f 55%, #0c5a82) !important;
++}
++html[data-skin='cyber'] .v-application {
++  background:
++    radial-gradient(at 14% 14%, rgba(236, 72, 153, 0.50), transparent 46%),
++    radial-gradient(at 86% 88%, rgba(34, 211, 238, 0.45), transparent 46%),
++    radial-gradient(at 90% 10%, rgba(124, 58, 237, 0.38), transparent 42%),
++    linear-gradient(135deg, #0a0a16, #140a26) !important;
++}
++html[data-skin='mesh'] .v-application {
++  background:
++    radial-gradient(at 0% 0%, #c2e9fb, transparent 46%),
++    radial-gradient(at 100% 0%, #fbc2eb, transparent 46%),
++    radial-gradient(at 100% 100%, #a6c0fe, transparent 46%),
++    radial-gradient(at 0% 100%, #d9fcc0, transparent 46%),
++    #f6f7ff !important;
++}
++html[data-skin='sunrise'] .v-application {
++  background:
++    radial-gradient(at 12% 12%, rgba(255, 170, 150, 0.70), transparent 55%),
++    radial-gradient(at 88% 18%, rgba(255, 150, 205, 0.55), transparent 55%),
++    radial-gradient(at 50% 100%, rgba(180, 160, 255, 0.60), transparent 55%),
++    linear-gradient(135deg, #fdeee6, #f3e8ff) !important;
++}
++html[data-skin='mint'] .v-application {
++  background:
++    radial-gradient(at 10% 15%, rgba(167, 243, 208, 0.75), transparent 55%),
++    radial-gradient(at 92% 20%, rgba(186, 230, 253, 0.70), transparent 55%),
++    radial-gradient(at 60% 100%, rgba(221, 214, 254, 0.55), transparent 55%),
++    linear-gradient(135deg, #e6fbf2, #e3f4fd) !important;
++}
++
++/* ---- let the gradient show through the frame ---- */
++.v-application__wrap {
++  background: transparent !important;
++}
++.v-main {
++  background: transparent !important;
++}
++
++/* ---- frosted chrome (drawer + app bar) ---- */
++.v-navigation-drawer,
++.v-app-bar.v-toolbar {
++  backdrop-filter: blur(14px);
++  -webkit-backdrop-filter: blur(14px);
++}
++/* App bar sits at the top edge and never covers content, so it can stay a light
++   frost. */
++.v-theme--dark .v-app-bar.v-toolbar {
++  background: rgba(255, 255, 255, 0.06) !important;
++}
++.v-theme--light .v-app-bar.v-toolbar {
++  background: rgba(255, 255, 255, 0.40) !important;
++}
++/* The rail drawer expands on hover as a flyover ON TOP of the content, so a
++   see-through drawer bleeds the cards underneath (menu/content overlap). Paint
++   it with the skin's own surface colour, near-opaque, so the flyout is clean. */
++.v-navigation-drawer {
++  background: rgba(var(--v-theme-surface), 0.92) !important;
++}
++
++/* ---- frosted content cards ----
++   Dialogs are teleported outside .v-main, so they keep their solid surface and
++   stay readable. No !important here: colour utility classes (bg-primary, etc.)
++   keep their solid fill, so the "managing" highlight card is untouched. */
++.v-main .v-card {
++  backdrop-filter: blur(16px);
++  -webkit-backdrop-filter: blur(16px);
++}
++.v-theme--dark .v-main .v-card {
++  background: rgba(255, 255, 255, 0.07);
++  border: 1px solid rgba(255, 255, 255, 0.14);
++}
++.v-theme--light .v-main .v-card {
++  background: rgba(255, 255, 255, 0.55);
++  border: 1px solid rgba(255, 255, 255, 0.75);
++}
+diff --git a/src/views/Endpoints.vue b/src/views/Endpoints.vue
+index 5e10a37..e15ab7b 100644
+--- a/src/views/Endpoints.vue
++++ b/src/views/Endpoints.vue
+@@ -109,6 +109,9 @@ import EndpointVue from '@/layouts/modals/Endpoint.vue'
+ import Stats from '@/layouts/modals/Stats.vue'
+ import QrCode from '@/layouts/modals/WgQrCode.vue'
+ import { Endpoint } from '@/types/endpoints'
++import { deleteUnused } from '@/plugins/outboundDelete'
++import { i18n } from '@/locales'
++import { push } from 'notivue'
+ import { computed, ref } from 'vue'
+ 
+ const endpoints = computed((): Endpoint[] => {
+@@ -147,10 +150,17 @@ const stats = ref({
+   tag: "",
+ })
+ 
++// Same as on the Outbounds page: rules, DNS servers and outbounds can point at
++// an endpoint's tag too; left dangling it can keep the core from starting.
+ const delEndpoint = async (tag: string) => {
+   const index = endpoints.value.findIndex(i => i.tag == tag)
+-  const success = await Data().save("endpoints", "del", tag)
+-  if (success) delOverlay.value[index] = false
++  const res = await deleteUnused("endpoints", [tag])
++  if (res.failed.length > 0) return
++  if (res.unchecked) push.warning({ message: i18n.global.t('out.checkFail', { tag }), duration: 15000 })
++  for (const [t, users] of Object.entries(res.kept)) {
++    push.warning({ message: i18n.global.t('out.epInUse', { tag: t, where: users.join(', ') }), duration: 15000 })
++  }
++  delOverlay.value[index] = false
+ }
+ 
+ const showStats = (tag: string) => {
+diff --git a/src/views/Inbounds.vue b/src/views/Inbounds.vue
+index d55265b..6c959ca 100644
+--- a/src/views/Inbounds.vue
++++ b/src/views/Inbounds.vue
+@@ -14,9 +14,56 @@
+     :tag="stats.tag"
+     @close="closeStats"
+   />
++  <QuickTemplate
++    v-model="templateModal"
++    :visible="templateModal"
++    @close="closeTemplate"
++  />
++  <ExportLinks
++    v-model="exportModal"
++    :visible="exportModal"
++    @close="exportModal = false"
++  />
++  <QrCode
++    v-model="qrcode.visible"
++    :visible="qrcode.visible"
++    :id="qrcode.id"
++    @close="qrcode.visible = false"
++  />
++  <v-dialog v-model="clearConfirm" width="380">
++    <v-card class="rounded-lg" :title="$t('quickTemplate.clearAll')">
++      <v-divider></v-divider>
++      <v-card-text>{{ $t('quickTemplate.clearAllConfirm') }}</v-card-text>
++      <v-card-actions>
++        <v-spacer></v-spacer>
++        <v-btn color="success" variant="outlined" @click="clearConfirm = false">{{ $t('no') }}</v-btn>
++        <v-btn color="error" variant="tonal" :loading="clearLoading" @click="delAllInbounds">{{ $t('yes') }}</v-btn>
++      </v-card-actions>
++    </v-card>
++  </v-dialog>
++  <v-dialog v-model="picker.visible" width="320">
++    <v-card class="rounded-lg" :title="$t('pages.clients')">
++      <v-divider></v-divider>
++      <v-list density="compact" nav>
++        <v-list-item v-for="c in picker.clients" :key="c.id" link @click="pickClient(c.id)">
++          <template v-slot:prepend><v-icon icon="mdi-qrcode"></v-icon></template>
++          <v-list-item-title>{{ c.name }}</v-list-item-title>
++        </v-list-item>
++      </v-list>
++    </v-card>
++  </v-dialog>
+   <v-row>
+     <v-col cols="12" justify="center" align="center">
+       <v-btn color="primary" @click="showModal(0)">{{ $t('actions.add') }}</v-btn>
++      <v-btn color="primary" variant="tonal" class="ms-2" prepend-icon="mdi-flash" @click="templateModal = true">
++        {{ $t('quickTemplate.btn') }}
++      </v-btn>
++      <v-btn color="primary" variant="tonal" class="ms-2" prepend-icon="mdi-export-variant" @click="exportModal = true">
++        {{ $t('exportLinks.btn') }}
++      </v-btn>
++      <v-btn v-if="inbounds.length > 0" color="error" variant="tonal" class="ms-2" prepend-icon="mdi-delete-sweep" :loading="clearLoading" @click="clearConfirm = true">
++        {{ $t('quickTemplate.clearAll') }}
++      </v-btn>
+     </v-col>
+   </v-row>
+   <v-row>
+@@ -26,6 +73,10 @@
+           <v-row>
+             <v-col>{{ item.type }}</v-col>
+           </v-row>
++          <!-- 被中转规则接管的节点:它的所有用户都从这个落地出去,不是本机 IP -->
++          <v-chip v-if="exitOf[item.tag]" size="x-small" color="warning" variant="tonal" label class="mt-1">
++            {{ $t('relay.exitVia', { out: exitOf[item.tag] }) }}
++          </v-chip>
+         </v-card-subtitle>
+         <v-card-text>
+           <v-row>
+@@ -96,6 +147,10 @@
+             <v-icon />
+             <v-tooltip activator="parent" location="top" :text="$t('actions.clone')"></v-tooltip>
+           </v-btn>
++          <v-btn icon="mdi-qrcode" v-if="item.users && item.users.length > 0" @click="showInboundQr(item)">
++            <v-icon />
++            <v-tooltip activator="parent" location="top" :text="$t('client.links')"></v-tooltip>
++          </v-btn>
+           <v-btn icon="mdi-chart-line" @click="showStats(item.tag)" v-if="Data().enableTraffic">
+             <v-icon />
+             <v-tooltip activator="parent" location="top" :text="$t('stats.graphTitle')"></v-tooltip>
+@@ -109,16 +164,24 @@
+ <script lang="ts" setup>
+ import Data from '@/store/modules/data'
+ import InboundVue from '@/layouts/modals/Inbound.vue'
++import QuickTemplate from '@/layouts/modals/QuickTemplate.vue'
++import QrCode from '@/layouts/modals/QrCode.vue'
++import ExportLinks from '@/layouts/modals/ExportLinks.vue'
+ import Stats from '@/layouts/modals/Stats.vue'
+ import { Config } from '@/types/config'
+ import { computed, ref } from 'vue'
+ import { createInbound, Inbound } from '@/types/inbounds'
+ import RandomUtil from '@/plugins/randomUtil'
++import { inboundOwners } from '@/plugins/relayUtil'
+ 
+ const appConfig = computed((): Config => {
+   return <Config> Data().config
+ })
+ 
++// inbound tag -> landing it is routed to (relay rules). Shown on the card so a
++// node that now exits via a landing doesn't look like an ordinary direct node.
++const exitOf = computed((): Record<string, string> => inboundOwners((Data().config as any)?.route?.rules || []))
++
+ const inbounds = computed((): Inbound[] => {
+   return <Inbound[]> Data().inbounds
+ })
+@@ -140,6 +203,56 @@ const modal = ref({
+   id: 0,
+ })
+ 
++const templateModal = ref(false)
++const closeTemplate = () => {
++  templateModal.value = false
++}
++
++const exportModal = ref(false)
++
++const clearConfirm = ref(false)
++const clearLoading = ref(false)
++const delAllInbounds = async () => {
++  clearLoading.value = true
++  const tags = inbounds.value.map(i => i.tag)
++  for (const tag of tags) {
++    await Data().save("inbounds", "del", tag)
++  }
++  clearLoading.value = false
++  clearConfirm.value = false
++}
++
++const qrcode = ref({
++  visible: false,
++  id: 0,
++})
++
++// QR access straight from an inbound card. One client -> show its QR directly;
++// several -> let the user pick which one.
++const picker = ref({
++  visible: false,
++  clients: <any[]>[],
++})
++const clientsOf = (item: any): any[] => {
++  return Data().clients.filter((c: any) => Array.isArray(c.inbounds) && c.inbounds.includes(item.id))
++}
++const showInboundQr = (item: any) => {
++  const cls = clientsOf(item)
++  if (cls.length === 0) return
++  if (cls.length === 1) {
++    qrcode.value.id = cls[0].id
++    qrcode.value.visible = true
++    return
++  }
++  picker.value.clients = cls
++  picker.value.visible = true
++}
++const pickClient = (id: number) => {
++  picker.value.visible = false
++  qrcode.value.id = id
++  qrcode.value.visible = true
++}
++
+ let delOverlay = ref(new Array<boolean>)
+ 
+ const showModal = (id: number) => {
+diff --git a/src/views/Login.vue b/src/views/Login.vue
+index 9059cbf..a578934 100644
+--- a/src/views/Login.vue
++++ b/src/views/Login.vue
+@@ -1,4 +1,5 @@
+ <template>
++    <v-app>
+     <v-container class="fill-height" style="margin-top: 100px;">
+       <v-row justify="center" align="center">
+         <v-col cols="12" sm="8" md="4">
+@@ -22,46 +23,59 @@
+                   <v-menu>
+                     <template v-slot:activator="{ props }">
+                       <v-btn icon v-bind="props">
+-                        <v-icon>mdi-theme-light-dark</v-icon>
++                        <v-icon>mdi-palette</v-icon>
+                       </v-btn>
+                     </template>
+-                    <v-list>
++                    <v-list density="compact">
+                       <v-list-item
+-                        v-for="th in themes"
+-                        :key="th.value"
+-                        @click="changeTheme(th.value)"
+-                        :prepend-icon="th.icon"
+-                        :active="isActiveTheme(th.value)"
++                        v-for="sk in skins"
++                        :key="sk.id"
++                        @click="changeSkin(sk.id)"
++                        :active="currentSkin === sk.id"
+                       >
+-                        <v-list-item-title>{{ $t(`theme.${th.value}`) }}</v-list-item-title>
++                        <template v-slot:prepend>
++                          <span class="skin-swatch" :style="{ backgroundImage: sk.swatch }"></span>
++                        </template>
++                        <v-list-item-title>{{ $t(`skin.${sk.id}`) }}</v-list-item-title>
+                       </v-list-item>
+                     </v-list>
+                   </v-menu>
+                 </template>
+               </v-select>
++              <div class="text-center mt-3">
++                <a href="https://3yuedaohang.com" target="_blank" rel="noopener noreferrer"
++                  class="text-caption text-decoration-none">🌐 {{ $t('menu.site') }} · 3yuedaohang.com</a>
++                <br>
++                <a href="https://www.youtube.com/@zhanzhang3yue" target="_blank" rel="noopener noreferrer"
++                  class="text-caption text-decoration-none">📺 {{ $t('menu.youtube') }} · @zhanzhang3yue</a>
++                <br>
++                <a href="https://3yuedaohang.com/cn2/banwagong" target="_blank" rel="noopener noreferrer"
++                  class="text-caption text-decoration-none">🖥️ {{ $t('menu.vps') }}</a>
++              </div>
+             </v-card-text>
+           </v-card>
+         </v-col>
+       </v-row>
+     </v-container>
++    </v-app>
+   </template>
+-  
++
+ <script lang="ts" setup>
+ import { ref } from "vue"
+ import { useLocale,useTheme } from 'vuetify'
+ import { i18n, languages } from '@/locales'
+ import { useRouter } from 'vue-router'
+ import HttpUtil from '@/plugins/httputil'
++import { SKINS, savedSkin, applySkinAttr, type SkinId } from '@/plugins/skins'
+ 
+ 
+ const theme = useTheme()
+ const locale = useLocale()
+ 
+-const themes = [
+-  { value: 'light', icon: 'mdi-white-balance-sunny' },
+-  { value: 'dark', icon: 'mdi-moon-waning-crescent' },
+-  { value: 'system', icon: 'mdi-laptop' },
+-]
++// Same gradient-skin picker as the in-panel app bar, so the login screen shows
++// the chosen skin (default Aurora) and stays in sync with the rest of the UI.
++const skins = SKINS
++const currentSkin = ref<SkinId>(savedSkin().id)
+ 
+ const username = ref('')
+ const usernameRules = [
+@@ -99,13 +113,26 @@ const changeLocale = (l: any) => {
+   locale.current.value = l ?? 'en'
+   localStorage.setItem('locale', locale.current.value)
+ }
+-const changeTheme = (th: string) => {
+-  theme.change(th)
+-  localStorage.setItem('theme', th)
+-}
+-const isActiveTheme = (th: string) => {
+-  const current = localStorage.getItem('theme') ?? 'system'
+-  return current == th
++const changeSkin = (id: SkinId) => {
++  const sk = SKINS.find((s) => s.id === id)!
++  theme.change(sk.base)
++  applySkinAttr(id)
++  localStorage.setItem('skin', id)
++  currentSkin.value = id
+ }
+ </script>
+-  
+\ No newline at end of file
++
++<style>
++.v-overlay .v-list-item,
++.v-field__input {
++  direction: ltr;
++}
++.skin-swatch {
++  display: inline-block;
++  width: 22px;
++  height: 22px;
++  border-radius: 6px;
++  margin-inline-end: 10px;
++  border: 1px solid rgba(128, 128, 128, 0.45);
++}
++</style>
+diff --git a/src/views/Outbounds.vue b/src/views/Outbounds.vue
+index ec14855..52cb977 100644
+--- a/src/views/Outbounds.vue
++++ b/src/views/Outbounds.vue
+@@ -153,6 +153,9 @@ import OutboundVue from '@/layouts/modals/Outbound.vue'
+ import OutboundBulk from '@/layouts/modals/OutboundBulk.vue'
+ import Stats from '@/layouts/modals/Stats.vue'
+ import { Outbound } from '@/types/outbounds'
++import { deleteUnused } from '@/plugins/outboundDelete'
++import { i18n } from '@/locales'
++import { push } from 'notivue'
+ import { computed, ref } from 'vue'
+ 
+ interface CheckResult {
+@@ -234,10 +237,17 @@ const stats = ref({
+   tag: "",
+ })
+ 
++// Refuse to delete an outbound something still uses (DNS server, rule, other
++// outbound…): left dangling it can keep the whole core from starting.
+ const delOutbound = async (tag: string) => {
+   const index = outbounds.value.findIndex(i => i.tag == tag)
+-  const success = await Data().save("outbounds", "del", tag)
+-  if (success) delOverlay.value[index] = false
++  const res = await deleteUnused("outbounds", [tag])
++  if (res.failed.length > 0) return
++  if (res.unchecked) push.warning({ message: i18n.global.t('out.checkFail', { tag }), duration: 15000 })
++  for (const [t, users] of Object.entries(res.kept)) {
++    push.warning({ message: i18n.global.t('out.inUse', { tag: t, where: users.join(', ') }), duration: 15000 })
++  }
++  delOverlay.value[index] = false
+ }
+ 
+ const showStats = (tag: string) => {
+diff --git a/src/views/Relay.vue b/src/views/Relay.vue
+new file mode 100644
+index 0000000..3919247
+--- /dev/null
++++ b/src/views/Relay.vue
+@@ -0,0 +1,278 @@
++<template>
++  <RelayWizard
++    v-model="wizardModal"
++    :visible="wizardModal"
++    @close="wizardModal = false"
++  />
++  <QrCode
++    v-model="qrcode.visible"
++    :visible="qrcode.visible"
++    :id="qrcode.id"
++    @close="qrcode.visible = false"
++  />
++  <v-dialog v-model="picker.visible" width="320">
++    <v-card class="rounded-lg" :title="$t('pages.clients')">
++      <v-divider></v-divider>
++      <v-list density="compact" nav>
++        <v-list-item v-for="c in picker.clients" :key="c.id" link @click="pickClient(c.id)">
++          <template v-slot:prepend><v-icon icon="mdi-qrcode"></v-icon></template>
++          <v-list-item-title>{{ c.name }}</v-list-item-title>
++        </v-list-item>
++      </v-list>
++    </v-card>
++  </v-dialog>
++  <ExportLinks
++    v-model="exportModal"
++    :visible="exportModal"
++    @close="exportModal = false"
++  />
++  <v-dialog v-model="clearConfirm" width="380">
++    <v-card class="rounded-lg" :title="$t('quickTemplate.clearAll')">
++      <v-divider></v-divider>
++      <v-card-text>{{ $t('relay.clearAllConfirm') }}</v-card-text>
++      <v-card-actions>
++        <v-spacer></v-spacer>
++        <v-btn color="success" variant="outlined" @click="clearConfirm = false">{{ $t('no') }}</v-btn>
++        <v-btn color="error" variant="tonal" :loading="clearLoading" @click="clearAllRelays">{{ $t('yes') }}</v-btn>
++      </v-card-actions>
++    </v-card>
++  </v-dialog>
++  <v-row justify="center" align="center">
++    <v-col cols="auto">
++      <v-btn color="primary" prepend-icon="mdi-transit-connection-variant" @click="wizardModal = true">{{ $t('relay.btn') }}</v-btn>
++    </v-col>
++    <v-col cols="auto">
++      <v-btn color="primary" variant="tonal" prepend-icon="mdi-export-variant" @click="exportModal = true">{{ $t('exportLinks.btn') }}</v-btn>
++    </v-col>
++    <v-col cols="auto" v-if="relays.length > 0">
++      <v-btn color="error" variant="tonal" prepend-icon="mdi-delete-sweep" :loading="clearLoading" @click="clearConfirm = true">{{ $t('quickTemplate.clearAll') }}</v-btn>
++    </v-col>
++  </v-row>
++  <v-row v-if="relays.length === 0">
++    <v-col cols="12" style="text-align: center; opacity: 0.6; margin-top: 30px;">{{ $t('relay.empty') }}</v-col>
++  </v-row>
++  <v-row>
++    <v-col cols="12" sm="6" md="4" lg="3" v-for="(r, index) in relays" :key="r.outbound">
++      <v-card rounded="xl" elevation="5" min-width="200" :title="r.outbound">
++        <v-card-subtitle style="margin-top: -15px;">{{ r.type }} · {{ r.server }}</v-card-subtitle>
++        <v-card-text>
++          <v-row>
++            <v-col cols="4">{{ $t('relay.entry') }}</v-col>
++            <v-col cols="8">
++              <v-chip v-for="t in r.inbounds" :key="t" size="x-small" label class="ma-1"
++                :color="r.shadowed[t] ? 'warning' : undefined">{{ t }}</v-chip>
++            </v-col>
++          </v-row>
++          <!-- 入口是原来的普通节点(不是向导新建的专用入口):它的所有用户都从这个落地出去 -->
++          <v-alert v-if="r.shared.length > 0" type="error" density="compact" variant="tonal" class="mt-2" style="font-size: 0.8rem;">
++            <div v-for="t in r.shared" :key="t">{{ $t('relay.sharedEntry', { inbound: t, n: usersOn(t), out: r.outbound }) }}</div>
++          </v-alert>
++          <v-alert v-if="Object.keys(r.shadowed).length > 0" type="warning" density="compact" variant="tonal" class="mt-2" style="font-size: 0.8rem;">
++            {{ Object.keys(r.shadowed).length === r.inbounds.length ? $t('relay.shadowedAll') : $t('relay.shadowedSome') }}
++            <div v-for="(owner, t) in r.shadowed" :key="t">{{ $t('relay.shadowedBy', { inbound: t, owner }) }}</div>
++          </v-alert>
++          <v-row>
++            <v-col cols="4">{{ $t('out.delay') }}</v-col>
++            <v-col cols="8">
++              <v-progress-circular v-if="checkResults[r.outbound]?.loading" indeterminate size="20" />
++              <v-icon v-else icon="mdi-speedometer" @click="checkOutbound(r.outbound)">
++                <v-tooltip activator="parent" location="top" :text="$t('actions.test')"></v-tooltip>
++              </v-icon>
++              <v-chip v-if="checkResults[r.outbound] && !checkResults[r.outbound].loading && checkResults[r.outbound].success"
++                density="compact" size="small" color="success" variant="flat" class="ms-1">
++                {{ checkResults[r.outbound].data?.Delay + $t('date.ms') }}
++              </v-chip>
++              <v-icon v-else-if="checkResults[r.outbound] && !checkResults[r.outbound].loading"
++                size="small" color="error" icon="mdi-close-circle" class="ms-1" />
++            </v-col>
++          </v-row>
++        </v-card-text>
++        <v-divider></v-divider>
++        <v-card-actions style="padding: 0;">
++          <v-btn icon="mdi-qrcode" @click="showRelayQr(r)">
++            <v-icon />
++            <v-tooltip activator="parent" location="top" :text="$t('client.links')"></v-tooltip>
++          </v-btn>
++          <v-btn icon="mdi-file-remove" color="warning" @click="delOverlay[index] = true">
++            <v-icon />
++            <v-tooltip activator="parent" location="top" :text="$t('actions.del')"></v-tooltip>
++          </v-btn>
++          <v-overlay v-model="delOverlay[index]" contained class="align-center justify-center">
++            <v-card :title="$t('actions.del')" rounded="lg">
++              <v-divider></v-divider>
++              <v-card-text>{{ $t('relay.delConfirm') }}</v-card-text>
++              <v-card-actions>
++                <v-btn color="error" variant="outlined" :loading="delLoading" @click="delRelay(r, index)">{{ $t('yes') }}</v-btn>
++                <v-btn color="success" variant="outlined" @click="delOverlay[index] = false">{{ $t('no') }}</v-btn>
++              </v-card-actions>
++            </v-card>
++          </v-overlay>
++        </v-card-actions>
++      </v-card>
++    </v-col>
++  </v-row>
++</template>
++
++<script lang="ts" setup>
++import Data from '@/store/modules/data'
++import HttpUtils from '@/plugins/httputil'
++import RelayWizard from '@/layouts/modals/RelayWizard.vue'
++import QrCode from '@/layouts/modals/QrCode.vue'
++import ExportLinks from '@/layouts/modals/ExportLinks.vue'
++import { shadowedInbounds } from '@/plugins/relayUtil'
++import { deleteUnused } from '@/plugins/outboundDelete'
++import { ENTRY_PREFIX, removeEntry, saveConfigChecked } from '@/plugins/relayEntry'
++import { i18n } from '@/locales'
++import { push } from 'notivue'
++import { computed, ref } from 'vue'
++
++const wizardModal = ref(false)
++const exportModal = ref(false)
++const delOverlay = ref<boolean[]>([])
++const delLoading = ref(false)
++const clearConfirm = ref(false)
++const clearLoading = ref(false)
++const checkResults = ref<Record<string, any>>({})
++
++// QR for a relay = the QR of the clients on its entry inbound(s) — that's the
++// link end users actually connect with (the relay is transparent to them).
++const qrcode = ref({ visible: false, id: 0 })
++const picker = ref({ visible: false, clients: <any[]>[] })
++
++const usersOn = (tag: string): number => {
++  const ib = (Data().inbounds || []).find((i: any) => i.tag === tag)
++  if (!ib) return 0
++  return (Data().clients || []).filter((c: any) => Array.isArray(c.inbounds) && c.inbounds.includes(ib.id)).length
++}
++
++const clientsForRelay = (r: any): any[] => {
++  const entryIds = (Data().inbounds || []).filter((i: any) => r.inbounds.includes(i.tag)).map((i: any) => i.id)
++  return (Data().clients || []).filter((c: any) => Array.isArray(c.inbounds) && c.inbounds.some((id: number) => entryIds.includes(id)))
++}
++const showRelayQr = (r: any) => {
++  const cls = clientsForRelay(r)
++  if (cls.length === 0) return
++  if (cls.length === 1) {
++    qrcode.value.id = cls[0].id
++    qrcode.value.visible = true
++    return
++  }
++  picker.value.clients = cls
++  picker.value.visible = true
++}
++const pickClient = (id: number) => {
++  picker.value.visible = false
++  qrcode.value.id = id
++  qrcode.value.visible = true
++}
++
++// A "relay" = a route rule (action: route) whose outbound is a real outbound.
++const relays = computed((): any[] => {
++  const config: any = Data().config || {}
++  const rules: any[] = config.route?.rules || []
++  const obs: any[] = Data().outbounds || []
++  const result: any[] = []
++  rules.forEach((rule: any, i: number) => {
++    if (rule && rule.action === 'route' && rule.outbound && rule.inbound) {
++      const ob = obs.find((o: any) => o.tag === rule.outbound)
++      if (ob) {
++        result.push({
++          outbound: ob.tag,
++          type: ob.type,
++          server: ob.server ?? '-',
++          inbounds: Array.isArray(rule.inbound) ? rule.inbound : [rule.inbound],
++          // entry inbounds an earlier rule already captured — this relay never fires for them
++          shadowed: shadowedInbounds(rules, i),
++          // entries that are ordinary, pre-existing nodes (not wizard-made)
++          shared: (Array.isArray(rule.inbound) ? rule.inbound : [rule.inbound]).filter((t: string) => !t.startsWith(ENTRY_PREFIX)),
++        })
++      }
++    }
++  })
++  return result
++})
++
++const checkOutbound = async (tag: string) => {
++  checkResults.value = { ...checkResults.value, [tag]: { loading: true, success: false } }
++  const msg = await HttpUtils.get('api/checkOutbound', { tag })
++  const success = msg.success && msg.obj?.OK
++  checkResults.value = { ...checkResults.value, [tag]: { loading: false, success, data: msg.obj ?? null } }
++}
++
++// The relay rules we remove: action 'route' to these landings.
++const relayRulesTo = (cfg: any, tags: string[]) =>
++  (cfg?.route?.rules || []).some((rule: any) => rule.action === 'route' && tags.includes(rule.outbound))
++// Delete the landing outbounds that nothing else uses any more; keep the rest
++// and say where they are still used — a dangling reference breaks that traffic,
++// or keeps the whole core from starting. (Landings that reference each other in
++// the same batch are handled by deleteUnused: referrers go first.)
++const delLandings = async (tags: string[]) => {
++  const res = await deleteUnused('outbounds', tags)
++  if (res.unchecked) {
++    for (const tag of new Set(tags)) push.warning({ message: i18n.global.t('relay.outboundCheckFail', { out: tag }), duration: 15000 })
++    return
++  }
++  for (const [tag, users] of Object.entries(res.kept)) {
++    push.warning({ message: i18n.global.t('relay.outboundKept', { out: tag, where: users.join(', ') }), duration: 15000 })
++  }
++  // the delete request itself failed (its error was shown already): say which landing is left over
++  for (const tag of res.failed) {
++    push.warning({ message: i18n.global.t('relay.outboundDelFail', { out: tag }), duration: 15000 })
++  }
++}
++
++const delRelay = async (r: any, index: number) => {
++  delLoading.value = true
++  // 1) Remove the route rule(s) routing to this landing, save config (restart).
++  const config = JSON.parse(JSON.stringify(Data().config || {}))
++  if (config.route?.rules) {
++    config.route.rules = config.route.rules.filter(
++      (rule: any) => !(rule.action === 'route' && rule.outbound === r.outbound)
++    )
++  }
++  // Only delete the outbound once the rule is really gone — otherwise the rule
++  // is left pointing at a deleted outbound and its traffic fails.
++  const saved = await saveConfigChecked(config, (cfg) => !relayRulesTo(cfg, [r.outbound]))
++  if (saved !== 'saved') {
++    push.error({ message: i18n.global.t(saved === 'unknown' ? 'relay.delUnknown' : 'relay.delNotSaved') })
++    delLoading.value = false
++    return
++  }
++  // 2) Delete the landing outbound.
++  await delLandings([r.outbound])
++  // 3) The dedicated entry the wizard made for it (inbound + TLS + its own user).
++  // Left behind it would silently go DIRECT — its users would keep "working"
++  // but with this server's IP instead of the landing's.
++  for (const t of r.inbounds) await removeEntry(t, r.outbound)
++  delLoading.value = false
++  delOverlay.value[index] = false
++}
++
++const clearAllRelays = async () => {
++  clearLoading.value = true
++  const snapshot = relays.value.map((r: any) => ({ outbound: r.outbound, inbounds: [...r.inbounds] }))
++  const tags = snapshot.map((r: any) => r.outbound)
++  // 1) Drop all relay route rules in one config save.
++  const config = JSON.parse(JSON.stringify(Data().config || {}))
++  if (config.route?.rules) {
++    config.route.rules = config.route.rules.filter(
++      (rule: any) => !(rule.action === 'route' && tags.includes(rule.outbound))
++    )
++  }
++  const saved = await saveConfigChecked(config, (cfg) => !relayRulesTo(cfg, tags))
++  if (saved !== 'saved') {
++    push.error({ message: i18n.global.t(saved === 'unknown' ? 'relay.delUnknown' : 'relay.delNotSaved') })
++    clearLoading.value = false
++    return
++  }
++  // 2) Delete all the landing outbounds (one batch: a landing used as another
++  // one's detour goes after it), then their dedicated entries.
++  // (use the snapshot: once the rules are saved, `relays` recomputes to empty)
++  await delLandings(tags)
++  for (const r of snapshot) {
++    for (const t of r.inbounds) await removeEntry(t, r.outbound)
++  }
++  clearLoading.value = false
++  clearConfirm.value = false
++}
++</script>
+diff --git a/src/views/Servers.vue b/src/views/Servers.vue
+new file mode 100644
+index 0000000..9fcfddc
+--- /dev/null
++++ b/src/views/Servers.vue
+@@ -0,0 +1,152 @@
++<template>
++  <ServerEdit
++    v-model="editModal.visible"
++    :visible="editModal.visible"
++    :server="editModal.server"
++    @close="closeEdit"
++  />
++  <v-row justify="center" align="center">
++    <v-col cols="auto">
++      <v-btn color="primary" prepend-icon="mdi-server-plus" @click="showEdit(null)">{{ $t('server.add') }}</v-btn>
++    </v-col>
++  </v-row>
++  <v-row v-if="servers.length === 0">
++    <v-col cols="12" style="text-align: center; opacity: 0.6; margin-top: 30px;">{{ $t('server.empty') }}</v-col>
++  </v-row>
++  <v-row>
++    <v-col cols="12" sm="6" md="4" lg="3" v-for="(item, index) in servers" :key="item.id">
++      <v-card rounded="xl" elevation="5" min-width="200" :title="item.name"
++        :color="currentServer === String(item.id) ? 'primary' : undefined">
++        <v-card-subtitle style="margin-top: -15px; overflow-wrap: anywhere;">{{ item.url }}</v-card-subtitle>
++        <v-card-text>
++          <div style="margin-bottom: 6px;">
++            <v-chip v-if="st(item).state === 'testing'" size="small" color="grey" variant="tonal">
++              <v-progress-circular size="12" width="2" indeterminate class="mr-1" />{{ $t('server.testing') }}
++            </v-chip>
++            <v-chip v-else-if="st(item).state === 'online'" size="small" color="success" variant="tonal" prepend-icon="mdi-check-circle">
++              {{ st(item).latency }} ms
++            </v-chip>
++            <v-chip v-else-if="st(item).state === 'offline'" size="small" color="error" variant="tonal" prepend-icon="mdi-alert-circle">
++              {{ $t('server.offline') }}
++            </v-chip>
++          </div>
++          <div v-if="currentServer === String(item.id)" style="font-weight: bold;">● {{ $t('server.managing') }}</div>
++          <div v-if="item.remark" style="opacity: 0.7;">{{ item.remark }}</div>
++        </v-card-text>
++        <v-divider></v-divider>
++        <v-card-actions style="padding: 0;">
++          <v-btn icon="mdi-lan-pending" @click.stop="testServer(item)">
++            <v-icon />
++            <v-tooltip activator="parent" location="top" :text="$t('server.test')"></v-tooltip>
++          </v-btn>
++          <v-btn icon="mdi-cog" color="primary" @click.stop="manage(item)">
++            <v-icon />
++            <v-tooltip activator="parent" location="top" :text="$t('server.manage')"></v-tooltip>
++          </v-btn>
++          <v-btn icon="mdi-file-edit" @click.stop="showEdit(item)">
++            <v-icon />
++            <v-tooltip activator="parent" location="top" :text="$t('actions.edit')"></v-tooltip>
++          </v-btn>
++          <v-btn icon="mdi-file-remove" color="warning" @click.stop="delOverlay[index] = true">
++            <v-icon />
++            <v-tooltip activator="parent" location="top" :text="$t('actions.del')"></v-tooltip>
++          </v-btn>
++          <v-overlay v-model="delOverlay[index]" contained class="align-center justify-center">
++            <v-card :title="$t('actions.del')" rounded="lg">
++              <v-divider></v-divider>
++              <v-card-text>
++                {{ $t('confirm') }}
++                <v-checkbox v-model="wipeNodes[index]" :label="$t('server.wipeNodes')" density="compact" hide-details color="error" class="mt-2" />
++              </v-card-text>
++              <v-card-actions>
++                <v-btn color="error" variant="outlined" @click.stop="delServer(item, index)">{{ $t('yes') }}</v-btn>
++                <v-btn color="success" variant="outlined" @click.stop="delOverlay[index] = false">{{ $t('no') }}</v-btn>
++              </v-card-actions>
++            </v-card>
++          </v-overlay>
++        </v-card-actions>
++      </v-card>
++    </v-col>
++  </v-row>
++</template>
++
++<script lang="ts" setup>
++import Data from '@/store/modules/data'
++import HttpUtils from '@/plugins/httputil'
++import api from '@/plugins/api'
++import ServerEdit from '@/layouts/modals/ServerEdit.vue'
++import { computed, ref, watch } from 'vue'
++import { useRouter } from 'vue-router'
++
++const router = useRouter()
++
++const servers = computed((): any[] => Data().servers ?? [])
++const currentServer = computed((): string => Data().currentServer)
++
++const editModal = ref<{ visible: boolean, server: any }>({ visible: false, server: null })
++const delOverlay = ref<boolean[]>([])
++const wipeNodes = ref<boolean[]>([])
++
++type ServerStatus = { state: 'idle' | 'testing' | 'online' | 'offline', latency?: number, error?: string }
++const statusMap = ref<Record<string, ServerStatus>>({})
++const st = (item: any): ServerStatus => statusMap.value[item.id] || { state: 'idle' }
++
++// Probe a server's reachability + token through the backend (it calls the
++// remote APIv2 and times the round-trip).
++const testServer = async (item: any) => {
++  statusMap.value = { ...statusMap.value, [item.id]: { state: 'testing' } }
++  const r = await HttpUtils.get('api/testServer', { id: item.id })
++  const o: any = r.obj || {}
++  statusMap.value = {
++    ...statusMap.value,
++    [item.id]: o.online
++      ? { state: 'online', latency: o.latency }
++      : { state: 'offline', error: o.error },
++  }
++}
++const testAll = () => servers.value.forEach(testServer)
++
++// Auto-test on load and whenever the list changes (e.g. after add/edit).
++watch(servers, () => testAll(), { immediate: true })
++
++const showEdit = (server: any) => {
++  editModal.value.server = server
++  editModal.value.visible = true
++}
++const closeEdit = () => {
++  editModal.value.visible = false
++}
++
++// Switch the panel to manage this server, then jump to its inbounds.
++const manage = (item: any) => {
++  Data().setCurrentServer(String(item.id))
++  router.push('/inbounds')
++}
++
++// Delete every inbound on a remote server, talking to it directly via the proxy
++// header so the local view isn't overwritten with the remote's data. Opt-in only.
++const wipeRemoteNodes = async (id: string) => {
++  const resp = await api.get('api/inbounds', { headers: { 'X-Remote-Server': id } })
++  const inbounds: any[] = resp.data?.obj?.inbounds ?? []
++  for (const ib of inbounds) {
++    await api.post('api/save',
++      { object: 'inbounds', action: 'del', data: JSON.stringify(ib.id) },
++      { headers: { 'X-Remote-Server': id } })
++  }
++}
++
++const delServer = async (item: any, index: number) => {
++  if (wipeNodes.value[index]) {
++    // If the server is unreachable we can't clear its nodes — drop the entry anyway.
++    try { await wipeRemoteNodes(String(item.id)) } catch { /* ignore */ }
++  }
++  const success = await Data().save('servers', 'del', item.id)
++  if (success) {
++    // If we just removed the server we were managing, fall back to the local
++    // panel so subsequent api/load calls aren't proxied to a gone remote.
++    if (String(item.id) === Data().currentServer) Data().setCurrentServer('')
++    delOverlay.value[index] = false
++    wipeNodes.value[index] = false
++  }
++}
++</script>
+diff --git a/src/views/Settings.vue b/src/views/Settings.vue
+index 16087d9..a210c04 100644
+--- a/src/views/Settings.vue
++++ b/src/views/Settings.vue
+@@ -19,10 +19,26 @@
+         </v-btn>
+       </v-col>
+       <v-col cols="auto">
+-        <v-btn variant="outlined" color="warning" @click="restartApp" :loading="loading" :disabled="stateChange">
++        <v-btn variant="outlined" color="warning" @click="restartApp" :loading="loading" :disabled="stateChange || updateRunning">
+           {{ $t('actions.restartApp') }}
+         </v-btn>
+       </v-col>
++      <v-col cols="auto" v-if="updateInfo?.updateAvailable || updateRunning">
++        <!-- 点过一次就锁住:更新要跑一两分钟,期间再点会再起一份安装脚本 -->
++        <v-btn variant="outlined" color="success" @click="updatePanel" :loading="updating" :disabled="stateChange || updateRunning">
++          <template v-if="updateRunning">
++            <v-progress-circular indeterminate size="16" width="2" class="me-2"></v-progress-circular>{{ $t('actions.updating') }}
++          </template>
++          <template v-else>{{ $t('actions.updatePanel') }} {{ updateInfo.latestVersion }}</template>
++        </v-btn>
++      </v-col>
++    </v-row>
++    <v-row v-if="updateRunning || updateFailed" justify="center" style="margin-top: -6px; margin-bottom: 8px;">
++      <v-col cols="12" md="8">
++        <v-alert :type="updateFailed ? 'warning' : 'info'" density="compact" variant="tonal" style="font-size: 0.85rem;">
++          {{ updateFailed ? $t('actions.updateSlow') : $t('actions.updateWaiting', { v: updateTarget }) }}
++        </v-alert>
++      </v-col>
+     </v-row>
+     <v-window v-model="tab">
+       <v-window-item value="t1">
+@@ -142,8 +158,8 @@
+ 
+ <script lang="ts" setup>
+ import { i18n } from '@/locales'
+-import { Ref, computed, inject, onMounted, ref } from 'vue'
+-import HttpUtils from '@/plugins/httputil'
++import { Ref, computed, inject, onMounted, onUnmounted, ref } from 'vue'
++import HttpUtils, { quietNetworkErrors } from '@/plugins/httputil'
+ import { FindDiff } from '@/plugins/utils'
+ import SubJsonExtVue from '@/components/SubJsonExt.vue'
+ import SubClashExtVue from '@/components/SubClashExt.vue'
+@@ -177,12 +193,79 @@ const settings = ref({
+   subClashExt: "",
+ })
+ 
++const updateInfo = ref<any>(null)
++const updating = ref(false)
++
+ onMounted(async () => {
+   loading.value = true
+   await loadData()
+   loading.value = false
++  // 版本检查放在最后、且不接管 loading:GitHub 不通的时候(被墙、限流)
++  // 不该把整个设置页卡住,查不到就当没有更新。
++  // 刷新页面/切走再回来时,接着等上次没等完的更新
++  const pending = loadPending()
++  if (pending) { watchUpdate(pending.to, pending.at); return }
++  const msg = await HttpUtils.get('api/updateInfo')
++  if (msg.success) updateInfo.value = msg.obj
+ })
+ 
++// ---- 面板自更新:点一次就锁住按钮,自己等面板以新版本回来再刷新 ----
++// 以前点完只弹一句「请手动刷新」,按钮还能接着点,而面板重启那一两分钟
++// 后台轮询全是 503 红条,看着就像更新失败了。
++const PENDING_KEY = 'sui-panel-updating'
++const UPDATE_TIMEOUT = 5 * 60 * 1000
++const updateRunning = ref(false)
++const updateFailed = ref(false)
++const updateTarget = ref('')
++let pollTimer: any = null
++const norm = (v: string) => String(v || '').trim().replace(/^v/, '')
++
++const loadPending = (): { to: string, at: number } | null => {
++  try {
++    const p = JSON.parse(sessionStorage.getItem(PENDING_KEY) || 'null')
++    return p && Date.now() - p.at < UPDATE_TIMEOUT ? p : null
++  } catch { return null }
++}
++
++const watchUpdate = (to: string, at: number) => {
++  updateRunning.value = true
++  updateFailed.value = false
++  updateTarget.value = to
++  try { sessionStorage.setItem(PENDING_KEY, JSON.stringify({ to, at })) } catch {}
++  quietNetworkErrors(UPDATE_TIMEOUT)
++  clearInterval(pollTimer)
++  pollTimer = setInterval(async () => {
++    if (Date.now() - at > UPDATE_TIMEOUT) {
++      // 5 分钟还没以新版本回来:别再转圈,说清楚可能卡在哪
++      clearInterval(pollTimer)
++      updateRunning.value = false
++      updateFailed.value = true
++      quietNetworkErrors(0)
++      try { sessionStorage.removeItem(PENDING_KEY) } catch {}
++      return
++    }
++    const msg = await HttpUtils.get('api/status', { r: 'sys' })
++    if (msg.success && norm(msg.obj?.sys?.appVersion) === norm(to)) {
++      clearInterval(pollTimer)
++      try { sessionStorage.removeItem(PENDING_KEY) } catch {}
++      quietNetworkErrors(0)
++      push.success({ title: i18n.global.t('actions.updateDone', { v: to }) })
++      setTimeout(() => location.reload(), 1500)
++    }
++  }, 5000)
++}
++
++onUnmounted(() => clearInterval(pollTimer))
++
++const updatePanel = async () => {
++  if (updateRunning.value) return
++  if (!confirm(i18n.global.t('actions.updateConfirm'))) return
++  updating.value = true
++  const msg = await HttpUtils.post('api/updatePanel', {})
++  updating.value = false
++  if (msg.success) watchUpdate(updateInfo.value?.latestVersion || '', Date.now())
++}
++
+ const loadData = async () => {
+   loading.value = true
+   const msg = await HttpUtils.get('api/settings')
